@@ -61,49 +61,51 @@ cargo build --release --locked
 
 ## 快速上手
 
-在交互式终端直接运行 `agy-unlock`（无参数）即可进入**交互向导**；也可直接用子命令（全部支持 `--json`）：
+默认输出极简人话并附下一步引导（中英自动识别，`--lang zh|en` 可切；加 `-v` 看底层汇编、偏移和 SHA-256；加 `--json` 给脚本/AI 调用）。
 
 ```bash
-# 查看自动发现的桌面端与 CLI 状态、版本、签名与占用进程
+# 最简单：无参数运行，进入引导菜单一步步完成
+agy-unlock
+
+# 一键关闭 Antigravity、打补丁并自动重开（约 3 秒，自动保留 agy-capsule 所需 CDP 端口）
+agy-unlock relaunch
+
+# 查看当前状态
 agy-unlock status
 
-# 预演 diff（只读，不写任何文件）
-agy-unlock apply --preset extended --dry-run
-
-# 应用默认 extended 档位（请先关闭 Antigravity 桌面端）
+# 手动退出 IDE 后直接解锁 / 切换档位
 agy-unlock apply
+agy-unlock apply --preset max
+agy-unlock apply --dry-run -v
 
-# 仅修改 CLI 或指定自定义路径
-agy-unlock apply --only cli --preset balanced
-agy-unlock apply --target /path/to/language_server --context-limit 734000 --rule-file-bytes 1048576 --rules-budget 131072
-
-# 若文件正被运行中的进程占用，排队为 pending（不报错、不杀进程）
-agy-unlock apply --defer
-
-# 显式关闭非祖先链的残留占用进程（自动拒绝误杀当前终端/IDE 自身祖先进程）
-agy-unlock apply --kill
-
-# 深度只读检查 + 探测本地硬编码体积常量 + 可选带符号反汇编
-agy-unlock inspect
-agy-unlock inspect --disasm GetCheckpointConfig
-
-# 逐 bit 校验无损还原原版签名文件
+# 随时无损还原原版（恢复官方签名）
 agy-unlock restore
 ```
 
-### 自动续补（对抗客户端自动更新）
+### 更新后自动续补（专为「应用内点更新 → Restart」设计）
+
+- **桌面端（原生 Sidecar 插件，0 常驻内存）**：装在 `~/.gemini/config/plugins/agy-unlock/`，客户端更新不会被删；每次点「更新并重启」打开新版后自动触发一次，跑完即退：
 
 ```bash
-# 安装系统级后台静默检查（登录触发 + 每 5 分钟运行一次 watch --once）
-agy-unlock service install --interval-minutes 5
+# 弹窗确认模式（推荐）：更新重启后弹窗点「是」，3 秒补完自动重开
+agy-unlock plugin install
 
-# 查看 / 卸载后台任务
-agy-unlock service status
-agy-unlock service uninstall
+# 全自动模式：更新重启后自动补完重开一次（按 SHA-256 防重启死循环）
+agy-unlock plugin install --auto
 
-# 或手动前台运行低占用监听
-agy-unlock watch --interval 30
+# 查看 / 卸载插件
+agy-unlock plugin status
+agy-unlock plugin uninstall
 ```
+
+- **`agy` CLI（`<1ms` Shell 包装）**：每次运行 `agy` 前仅比对文件大小与修改时间，更新了才先补再跑：
+
+```bash
+agy-unlock shim install
+agy-unlock shim uninstall
+```
+
+- **可选定时任务**（仅适合无人值守/脚本环境）：`agy-unlock service install --interval-minutes 30` / `uninstall`。
 
 ### 外置规则覆盖包（上游改名时免重编译）
 

@@ -62,6 +62,14 @@ pub struct AppState {
     #[serde(default)]
     pub allow_partial: bool,
     #[serde(default)]
+    pub guard_mode: crate::plugin::GuardMode,
+    #[serde(default)]
+    pub preserve_cdp: bool,
+    #[serde(default)]
+    pub extra_launch_args: Vec<String>,
+    #[serde(default)]
+    pub last_auto_relaunch_sha256: Option<String>,
+    #[serde(default)]
     pub pending: Vec<PendingEntry>,
 }
 

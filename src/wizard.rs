@@ -1,139 +1,170 @@
-use crate::discovery::{self, DiscoveredTarget};
+use crate::discovery;
 use crate::engine::{self, ApplyOptions, PatchState};
 use crate::error::Result;
+use crate::i18n::{self, is_zh, t};
 use crate::journal;
+use crate::plugin::{self, GuardMode};
+use crate::relaunch::{self, RelaunchOptions};
 use crate::rules::{self, PatchProfile, Preset};
-use crate::service;
+use crate::shim;
 use colored::Colorize;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-/// Run the interactive zero-argument TTY wizard.
+/// Clean, guided zero-argument interactive menu for everyday users.
 pub fn run_wizard() -> Result<()> {
-    println!(
-        "\n{}  {}",
-        "agy-unlock".bold().cyan(),
-        format!("v{} — Antigravity Desktop & CLI threshold tuner", env!("CARGO_PKG_VERSION")).dimmed()
-    );
-    println!(
-        "{}\n",
-        "Clean-room Go pclntab + instruction-level patcher · lossless undo journal · zero telemetry"
-            .dimmed()
-    );
-
-    let targets = discovery::discover_all();
-    print_discovered(&targets);
-
     loop {
-        println!("{}", "Actions:".bold());
-        println!("  [1] Apply / switch patch preset (with dry-run preview)");
-        println!("  [2] Restore original signed binary (bit-exact)");
-        println!("  [3] Inspect binary & probe hardcoded constants");
-        println!("  [4] Auto-heal background task (install / uninstall / status)");
-        println!("  [5] Exit");
+        println!(
+            "\n{} {}",
+            "agy-unlock".bold().cyan(),
+            format!("v{}", env!("CARGO_PKG_VERSION")).dimmed()
+        );
+        print_summary();
 
-        let choice = prompt("\nChoose action [1-5] (default 1): ")?;
-        match choice.as_str() {
-            "" | "1" => wizard_apply(&targets)?,
-            "2" => wizard_restore(&targets)?,
-            "3" => wizard_inspect(&targets)?,
-            "4" => wizard_service()?,
-            "5" | "q" | "quit" | "exit" => break,
-            _ => println!("{}", "Invalid choice, enter 1-5.".yellow()),
+        if is_zh() {
+            println!("请选择操作：");
+            println!("  {} 一键解锁 / 切换档位 {}", "[1]".cyan().bold(), "（推荐）".dimmed());
+            println!("  {} 关闭 Antigravity、补丁并自动重开", "[2]".cyan());
+            println!("  {} 开启「更新重启自动检测」插件 + CLI 自动续补", "[3]".cyan());
+            println!("  {} 还原为官方原版", "[4]".cyan());
+            println!("  {} 关闭自动检测插件 / CLI 续补", "[5]".cyan());
+            println!("  {} 退出", "[0]".dimmed());
+        } else {
+            println!("Choose an action:");
+            println!("  {} Unlock / switch preset {}", "[1]".cyan().bold(), "(recommended)".dimmed());
+            println!("  {} Close Antigravity, patch, and reopen", "[2]".cyan());
+            println!("  {} Enable Update & Restart plugin + CLI auto-heal", "[3]".cyan());
+            println!("  {} Restore original signed binary", "[4]".cyan());
+            println!("  {} Disable plugin / CLI auto-heal", "[5]".cyan());
+            println!("  {} Exit", "[0]".dimmed());
         }
-        println!();
+
+        let ans = prompt(t("\n输入编号 [默认 1]: ", "\nChoice [1]: "))?;
+        match ans.as_str() {
+            "" | "1" => do_unlock(false)?,
+            "2" => do_unlock(true)?,
+            "3" => do_enable_auto_heal()?,
+            "4" => do_restore()?,
+            "5" => do_disable_auto_heal()?,
+            "0" | "q" | "quit" | "exit" => break,
+            _ => println!("{}", t("请输入 0–5。", "Please enter 0–5.").yellow()),
+        }
     }
     Ok(())
 }
 
-fn print_discovered(targets: &[DiscoveredTarget]) {
+fn print_summary() {
+    let targets = discovery::discover_all();
     if targets.is_empty() {
         println!(
-            "{}",
-            "No Antigravity Desktop or agy CLI binaries auto-discovered (you can enter a custom path)."
-                .yellow()
+            "  {} {}",
+            "!".yellow().bold(),
+            t(
+                "未自动找到 Antigravity 或 agy（可用 --target 手动指定路径）",
+                "No Antigravity Desktop or agy CLI detected (use --target <path>)."
+            )
         );
-        return;
-    }
-    println!("{}", "Discovered targets:".bold());
-    for (i, t) in targets.iter().enumerate() {
-        let badge = match engine::inspect_status(&t.path, &t.label, t.kind.as_str(), t.version_hint.clone()) {
-            Ok(st) => {
-                let s = match st.state {
-                    PatchState::Stock => "STOCK".dimmed().to_string(),
-                    PatchState::Patched => "PATCHED".green().bold().to_string(),
-                    PatchState::PatchedPartial => "PARTIAL".yellow().bold().to_string(),
-                    PatchState::UpdatedNeedsRepatch => "UPDATED".yellow().bold().to_string(),
-                    PatchState::ModifiedExternally => "MODIFIED".red().to_string(),
-                };
-                let lock = if st.blocking_processes.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {}", format!("[locked: {} proc]", st.blocking_processes.len()).red())
-                };
-                let ver = st
-                    .version_hint
-                    .map(|v| format!(" v{v}"))
-                    .unwrap_or_default();
-                format!("{s}{ver}{lock}")
+    } else {
+        for item in &targets {
+            let name = i18n::friendly_target_name(&item.path.to_string_lossy());
+            let ver = item
+                .version_hint
+                .as_deref()
+                .map(|v| format!(" v{v}"))
+                .unwrap_or_default();
+            match engine::inspect_status(&item.path, &item.label, item.kind.as_str(), item.version_hint.clone()) {
+                Ok(st) => {
+                    let (icon, badge, detail) = match st.state {
+                        PatchState::Patched => (
+                            "✓".green().bold(),
+                            t("已解锁", "Unlocked").green().bold(),
+                            st.active_profile
+                                .as_ref()
+                                .map(i18n::fmt_profile_brief)
+                                .unwrap_or_default(),
+                        ),
+                        PatchState::PatchedPartial => (
+                            "!".yellow().bold(),
+                            t("部分解锁", "Partial").yellow().bold(),
+                            st.active_profile
+                                .as_ref()
+                                .map(i18n::fmt_profile_brief)
+                                .unwrap_or_default(),
+                        ),
+                        PatchState::UpdatedNeedsRepatch => (
+                            "↻".yellow().bold(),
+                            t("已更新，需重打", "Updated — needs repatch").yellow().bold(),
+                            String::new(),
+                        ),
+                        PatchState::Stock => (
+                            "·".dimmed(),
+                            t("原版未解锁", "Stock").dimmed(),
+                            t("256K / 24 KB / 20K", "256K / 24 KB / 20K").to_string(),
+                        ),
+                        PatchState::ModifiedExternally => (
+                            "!".red().bold(),
+                            t("已被外部修改", "Modified").red().bold(),
+                            String::new(),
+                        ),
+                    };
+                    let lock = if st.blocking_processes.is_empty() {
+                        String::new()
+                    } else {
+                        t(" [运行中]", " [running]").yellow().to_string()
+                    };
+                    if detail.is_empty() {
+                        println!("  {icon} {name}{ver}  {badge}{lock}");
+                    } else {
+                        println!("  {icon} {name}{ver}  {badge}  {}{lock}", detail.dimmed());
+                    }
+                }
+                Err(_) => println!("  {} {name}{ver}  {}", "!".red(), t("读取失败", "Unreadable").red()),
             }
-            Err(_) => "UNREADABLE".red().to_string(),
-        };
-        println!("  ({}) {}  {}  {}", i + 1, t.label.bold(), badge, t.path.display().to_string().dimmed());
-    }
-    println!();
-}
-
-fn select_targets(targets: &[DiscoveredTarget]) -> Result<Vec<PathBuf>> {
-    if targets.is_empty() {
-        let p = prompt("Enter executable path: ")?;
-        if p.is_empty() {
-            return Ok(vec![]);
-        }
-        return Ok(vec![PathBuf::from(p.trim_matches('"'))]);
-    }
-    println!("\nTarget selection:");
-    println!("  [a] All discovered ({})", targets.len());
-    for (i, t) in targets.iter().enumerate() {
-        println!("  [{}] {} ({})", i + 1, t.label, t.path.display());
-    }
-    println!("  [c] Custom binary path");
-    let ans = prompt("Select target [a]: ")?;
-    if ans.is_empty() || ans.eq_ignore_ascii_case("a") {
-        return Ok(targets.iter().map(|t| t.path.clone()).collect());
-    }
-    if ans.eq_ignore_ascii_case("c") {
-        let p = prompt("Enter executable path: ")?;
-        return if p.is_empty() {
-            Ok(vec![])
-        } else {
-            Ok(vec![PathBuf::from(p.trim_matches('"'))])
-        };
-    }
-    if let Ok(idx) = ans.parse::<usize>() {
-        if idx >= 1 && idx <= targets.len() {
-            return Ok(vec![targets[idx - 1].path.clone()]);
         }
     }
-    println!("{}", "Unrecognized selection.".yellow());
-    Ok(vec![])
+
+    let p_on = plugin::status().map(|s| s.installed && s.enabled_in_config).unwrap_or(false);
+    let s_on = shim::status(None).map(|s| s.installed).unwrap_or(false);
+    if is_zh() {
+        println!(
+            "  {} 重启自检插件：{}  ·  CLI 自动续补：{}\n",
+            "·".dimmed(),
+            if p_on { "已开启".green() } else { "未开启".dimmed() },
+            if s_on { "已开启".green() } else { "未开启".dimmed() }
+        );
+    } else {
+        println!(
+            "  {} Restart plugin: {}  ·  CLI shim: {}\n",
+            "·".dimmed(),
+            if p_on { "enabled".green() } else { "off".dimmed() },
+            if s_on { "enabled".green() } else { "off".dimmed() }
+        );
+    }
 }
 
-fn select_profile() -> Result<Option<PatchProfile>> {
-    println!("\nPreset profiles:");
-    println!("  [1] extended (recommended) — 734,000 ctx / 1 MiB rule file / 131,072 rules budget");
-    println!("  [2] balanced               — 512,000 ctx / 256 KiB rule file / 65,536 rules budget");
-    println!("  [3] max                    — 820,000 ctx / 2 MiB rule file / 196,608 rules budget");
-    println!("  [4] custom                 — enter custom token / byte values");
-    let ans = prompt("Select profile [1]: ")?;
-    let profile = match ans.as_str() {
+fn pick_profile() -> Result<Option<PatchProfile>> {
+    if is_zh() {
+        println!("\n选择档位：");
+        println!("  [1] extended（推荐） — 上下文 734K · 单规则 1 MiB · 规则预算 128K");
+        println!("  [2] balanced         — 上下文 512K · 单规则 256 KiB · 规则预算 64K");
+        println!("  [3] max              — 上下文 820K · 单规则 2 MiB · 规则预算 192K");
+        println!("  [4] 自定义数值");
+    } else {
+        println!("\nChoose preset:");
+        println!("  [1] extended (recommended) — 734K context · 1 MiB rule · 128K budget");
+        println!("  [2] balanced               — 512K context · 256 KiB rule · 64K budget");
+        println!("  [3] max                    — 820K context · 2 MiB rule · 192K budget");
+        println!("  [4] Custom values");
+    }
+    let ans = prompt(t("档位 [默认 1]: ", "Preset [1]: "))?;
+    let p = match ans.as_str() {
         "" | "1" => Preset::Extended.to_profile(),
         "2" => Preset::Balanced.to_profile(),
         "3" => Preset::Max.to_profile(),
         "4" => {
-            let ctx = prompt_opt_u64("Context auto-compaction clamp tokens [734000, 'off' to skip]: ", Some(734_000))?;
-            let rf = prompt_opt_u64("Single rule file cap bytes [1048576, 'off' to skip]: ", Some(1_048_576))?;
-            let rb = prompt_opt_u64("Aggregate rules budget tokens [131072, 'off' to skip]: ", Some(131_072))?;
+            let ctx = prompt_opt_u64(t("上下文上限 tokens [734000, off跳过]: ", "Context limit [734000, off]: "), Some(734_000))?;
+            let rf = prompt_opt_u64(t("单规则文件字节 [1048576, off跳过]: ", "Rule file bytes [1048576, off]: "), Some(1_048_576))?;
+            let rb = prompt_opt_u64(t("规则总预算 tokens [131072, off跳过]: ", "Rules budget [131072, off]: "), Some(131_072))?;
             PatchProfile {
                 preset_name: None,
                 context_limit: ctx,
@@ -146,186 +177,255 @@ fn select_profile() -> Result<Option<PatchProfile>> {
             }
         }
         _ => {
-            println!("{}", "Invalid profile choice.".yellow());
+            println!("{}", t("已取消。", "Canceled.").dimmed());
             return Ok(None);
         }
     };
-    if let Err(e) = profile.validate() {
-        println!("{} {e}", "Invalid profile:".red());
+    if let Err(e) = p.validate() {
+        println!("{} {e}", t("数值超出安全范围：", "Invalid value: ").red());
         return Ok(None);
     }
-    Ok(Some(profile))
+    Ok(Some(p))
 }
 
-fn wizard_apply(targets: &[DiscoveredTarget]) -> Result<()> {
-    let chosen = select_targets(targets)?;
-    if chosen.is_empty() {
-        return Ok(());
-    }
-    let Some(profile) = select_profile()? else {
+fn do_unlock(force_relaunch: bool) -> Result<()> {
+    let Some(profile) = pick_profile()? else {
         return Ok(());
     };
-    let rule_specs = rules::load_rules(None)?;
-
-    println!("\n{}", "Dry-run preview:".bold());
-    for p in &chosen {
-        let dry = engine::apply_patch(
-            p,
-            &profile,
-            &rule_specs,
-            &ApplyOptions {
-                dry_run: true,
-                ..ApplyOptions::default()
-            },
-        );
-        match dry {
-            Ok(out) => {
-                if out.status == "up-to-date" {
-                    println!("  {} — already up to date", p.display());
-                } else {
-                    println!(
-                        "  {} — {} hunk(s), {} byte(s) ({} rules matched)",
-                        p.display(),
-                        out.hunk_count,
-                        out.bytes_modified,
-                        out.applied_rules.len()
-                    );
-                    for h in &out.plan.hunks {
-                        println!(
-                            "    {}  {:#x}  {}  ->  {}",
-                            h.rule_id.cyan(),
-                            h.file_offset,
-                            h.orig_disasm.dimmed(),
-                            h.new_disasm.green()
-                        );
-                    }
-                }
-            }
-            Err(e) => {
-                println!("  {} — {} {e}", p.display(), "FAILED:".red().bold());
-                return Ok(());
-            }
-        }
-    }
-
-    let confirm = prompt("\nApply patch now? [Y/n]: ")?;
-    if !(confirm.is_empty() || confirm.eq_ignore_ascii_case("y") || confirm.eq_ignore_ascii_case("yes")) {
-        println!("Aborted; no files modified.");
-        return Ok(());
-    }
-
     let mut st = journal::load_state()?;
     st.saved_profile = Some(profile.clone());
     journal::save_state(&st)?;
 
-    for p in &chosen {
-        let res = engine::apply_patch(
-            p,
-            &profile,
-            &rule_specs,
-            &ApplyOptions {
-                defer_if_locked: true,
-                ..ApplyOptions::default()
-            },
+    if force_relaunch {
+        println!(
+            "\n{}",
+            t(
+                "正在关闭 Antigravity、写入补丁并重新打开...",
+                "Closing Antigravity, applying patch, and reopening..."
+            )
+            .cyan()
         );
-        match res {
-            Ok(out) if out.status == "deferred-pending" => {
-                println!(
-                    "  {} {}",
-                    "PENDING".yellow().bold(),
-                    format!("{} is locked by a running process; queued for next idle run (close app and re-run `agy-unlock apply`, or enable auto-heal service)", p.display())
-                );
+        let out = relaunch::run_relaunch(&RelaunchOptions {
+            profile: Some(profile.clone()),
+            rules_override: None,
+            allow_partial: false,
+            full_backup: false,
+            wait_ms: 400,
+            enable_cdp: false,
+            extra_args: vec![],
+            worker: false,
+            no_start: false,
+            quiet: false,
+            force: false,
+        })?;
+        if out.mode == "detached" {
+            println!(
+                "{} {}",
+                "✓".green().bold(),
+                t(
+                    "已交由后台执行，Antigravity 将在 3 秒内自动重启生效。",
+                    "Detached worker started; Antigravity will restart in ~3s."
+                )
+            );
+        } else {
+            println!(
+                "{} {}",
+                "✓".green().bold(),
+                if is_zh() {
+                    format!("完成（{}），已重新打开 Antigravity。", i18n::fmt_profile_brief(&profile))
+                } else {
+                    format!("Done ({}), Antigravity reopened.", i18n::fmt_profile_brief(&profile))
+                }
+            );
+        }
+        return Ok(());
+    }
+
+    let targets: Vec<PathBuf> = discovery::discover_all().into_iter().map(|d| d.path).collect();
+    if targets.is_empty() {
+        let p = prompt(t("请输入可执行文件路径：", "Enter binary path: "))?;
+        if p.is_empty() {
+            return Ok(());
+        }
+        apply_list(&[PathBuf::from(p.trim_matches('"'))], &profile)?;
+    } else {
+        apply_list(&targets, &profile)?;
+    }
+
+    // Gentle one-time prompt if plugin isn't installed yet.
+    let p_on = plugin::status().map(|s| s.installed && s.enabled_in_config).unwrap_or(false);
+    if !p_on {
+        let ans = prompt(t(
+            "\n要顺便开启「更新重启自动检测」插件吗？（省得下次更新后失效）[Y/n]: ",
+            "\nEnable the Update & Restart guard plugin now? [Y/n]: ",
+        ))?;
+        if ans.is_empty() || ans.eq_ignore_ascii_case("y") || ans.eq_ignore_ascii_case("yes") {
+            do_enable_auto_heal()?;
+        }
+    }
+    Ok(())
+}
+
+fn apply_list(paths: &[PathBuf], profile: &PatchProfile) -> Result<()> {
+    let specs = rules::load_rules(None)?;
+    let brief = i18n::fmt_profile_brief(profile);
+    let mut hit_locked = false;
+
+    println!();
+    for p in paths {
+        let name = i18n::friendly_target_name(&p.to_string_lossy());
+        match engine::apply_patch(p, profile, &specs, &ApplyOptions::default()) {
+            Ok(out) => match out.status.as_str() {
+                "up-to-date" => println!("  {} {name}  {}", "·".dimmed(), t("已是最新档位，无需改动", "Already up to date").dimmed()),
+                "restored-to-stock" => println!("  {} {name}  {}", "✓".green().bold(), t("已还原为原版", "Restored to stock").green()),
+                _ => println!("  {} {name}  {}（{brief}）", "✓".green().bold(), t("已解锁", "Unlocked").green().bold()),
+            },
+            Err(crate::error::UnlockError::FileLocked(_)) => {
+                hit_locked = true;
+                println!("  {} {name}  {}", "!".yellow().bold(), t("正在运行，暂时无法直接修改", "Currently running (locked)").yellow());
             }
+            Err(e) => println!("  {} {name}  {}: {e}", "✗".red().bold(), t("失败", "Failed").red()),
+        }
+    }
+
+    if hit_locked {
+        let go = prompt(t(
+            "\n是否立即自动关闭 Antigravity、补丁并重新打开？[Y/n]: ",
+            "\nClose Antigravity, apply patch, and reopen now? [Y/n]: ",
+        ))?;
+        if go.is_empty() || go.eq_ignore_ascii_case("y") || go.eq_ignore_ascii_case("yes") {
+            let out = relaunch::run_relaunch(&RelaunchOptions {
+                profile: Some(profile.clone()),
+                rules_override: None,
+                allow_partial: false,
+                full_backup: false,
+                wait_ms: 400,
+                enable_cdp: false,
+                extra_args: vec![],
+                worker: false,
+                no_start: false,
+                quiet: false,
+                force: false,
+            })?;
+            println!(
+                "  {} {}",
+                "✓".green().bold(),
+                if out.mode == "detached" {
+                    t("已交由后台执行，Antigravity 将在 3 秒内自动重启。", "Restarting Antigravity in ~3s...")
+                } else {
+                    t("已完成并重新打开 Antigravity。", "Patched and reopened Antigravity.")
+                }
+            );
+        }
+    } else {
+        println!(
+            "\n{}",
+            t(
+                "下一步：重新打开 Antigravity 即可生效。",
+                "Next: reopen Antigravity for changes to take effect."
+            )
+            .dimmed()
+        );
+    }
+    Ok(())
+}
+
+fn do_enable_auto_heal() -> Result<()> {
+    if is_zh() {
+        println!("\n更新重启后的触发方式：");
+        println!("  [1] 弹窗确认（推荐） — 点「是」后 3 秒补完自动重开");
+        println!("  [2] 全自动           — 每次更新重启后直接自动补完重开（同版本最多 1 次）");
+    } else {
+        println!("\nMode when Antigravity restarts after an update:");
+        println!("  [1] Prompt (recommended) — click Yes to repatch & reopen (~3s)");
+        println!("  [2] Automatic            — repatch & reopen once per new build");
+    }
+    let ans = prompt(t("模式 [默认 1]: ", "Mode [1]: "))?;
+    let mode = if ans == "2" {
+        GuardMode::Auto
+    } else {
+        GuardMode::Prompt
+    };
+    let ps = plugin::install(mode, None, false)?;
+    println!(
+        "\n  {} {}（{}）",
+        "✓".green().bold(),
+        t("桌面端重启自检插件已开启", "Desktop startup guard plugin installed").green(),
+        if ps.mode == GuardMode::Auto {
+            t("全自动", "auto")
+        } else {
+            t("弹窗确认", "prompt")
+        }
+    );
+    if ps.preserve_cdp {
+        println!(
+            "  {} {}",
+            "·".dimmed(),
+            t(
+                "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）",
+                "Auto-preserving --remote-debugging-port=0 (agy-capsule compatible)"
+            )
+            .dimmed()
+        );
+    }
+
+    if let Ok(ss) = shim::install(None) {
+        if ss.installed {
+            println!(
+                "  {} {}",
+                "✓".green().bold(),
+                t(
+                    "agy CLI 自动续补已开启（重开终端后生效）",
+                    "agy CLI auto-heal shim installed (open a new terminal)"
+                )
+                .green()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn do_disable_auto_heal() -> Result<()> {
+    let _ = plugin::uninstall()?;
+    let _ = shim::uninstall(None)?;
+    println!(
+        "\n  {} {}",
+        "✓".green().bold(),
+        t(
+            "已关闭并清理重启自检插件与 CLI 自动续补。",
+            "Removed startup plugin and CLI shim."
+        )
+    );
+    Ok(())
+}
+
+fn do_restore() -> Result<()> {
+    let targets = discovery::discover_all();
+    println!();
+    for d in targets {
+        let name = i18n::friendly_target_name(&d.path.to_string_lossy());
+        match engine::restore_binary(&d.path, false, false, false) {
             Ok(out) => {
+                let msg = if out.status == "already-stock" {
+                    t("本来就是原版", "Already stock")
+                } else {
+                    t("已还原为原版（签名已恢复）", "Restored to original (signature valid)")
+                };
+                println!("  {} {name}  {}", "✓".green().bold(), msg.green());
+            }
+            Err(crate::error::UnlockError::FileLocked(_)) => {
                 println!(
-                    "  {} {} ({} hunks, {} bytes, sha256 {})",
-                    out.status.to_uppercase().green().bold(),
-                    out.target_path,
-                    out.hunk_count,
-                    out.bytes_modified,
-                    &out.new_sha256[..12.min(out.new_sha256.len())]
+                    "  {} {name}  {}",
+                    "!".yellow().bold(),
+                    t(
+                        "正在运行，请先退出 Antigravity 后执行 agy-unlock restore",
+                        "Running — close Antigravity first, then run `agy-unlock restore`"
+                    )
+                    .yellow()
                 );
             }
-            Err(e) => println!("  {} {}: {e}", "ERROR".red().bold(), p.display()),
+            Err(e) => println!("  {} {name}  {}", "·".dimmed(), e.to_string().dimmed()),
         }
-    }
-    Ok(())
-}
-
-fn wizard_restore(targets: &[DiscoveredTarget]) -> Result<()> {
-    let chosen = select_targets(targets)?;
-    for p in &chosen {
-        match engine::restore_binary(p, false, false, false) {
-            Ok(out) => println!(
-                "  {} {} via {} (sha256 {}, bit-exact={})",
-                out.status.to_uppercase().green().bold(),
-                out.target_path,
-                out.method,
-                &out.restored_sha256[..12.min(out.restored_sha256.len())],
-                out.verified_bit_exact
-            ),
-            Err(e) => println!("  {} {}: {e}", "SKIPPED".yellow().bold(), p.display()),
-        }
-    }
-    Ok(())
-}
-
-fn wizard_inspect(targets: &[DiscoveredTarget]) -> Result<()> {
-    let chosen = select_targets(targets)?;
-    let profile = Preset::Extended.to_profile();
-    let rule_specs = rules::load_rules(None)?;
-    for p in &chosen {
-        match engine::deep_inspect(p, &profile, &rule_specs, 25, None, 0) {
-            Ok(rep) => {
-                println!("\n{} ({} bytes)", rep.target_path.bold(), rep.file_size);
-                for s in &rep.slices {
-                    println!(
-                        "  {:?} {:?}  signed={}  nfunc={}  go={}",
-                        s.format,
-                        s.arch,
-                        s.has_code_signature,
-                        s.nfunc,
-                        s.go_version.as_deref().unwrap_or("unknown")
-                    );
-                }
-                for sp in &rep.rule_checks {
-                    for r in &sp.resolutions {
-                        if !r.enabled {
-                            continue;
-                        }
-                        let tag = if r.matched {
-                            "OK".green().bold()
-                        } else {
-                            "MISS".red().bold()
-                        };
-                        println!("  [{tag}] {} ({} hunk)", r.rule_id, r.hunks.len());
-                    }
-                }
-                println!("  Probed {} local size constant(s).", rep.probed_constants.len());
-            }
-            Err(e) => println!("  {} {}: {e}", "ERROR".red().bold(), p.display()),
-        }
-    }
-    Ok(())
-}
-
-fn wizard_service() -> Result<()> {
-    let cur = service::status()?;
-    println!("\nAuto-heal service ({}): {}", cur.backend, cur.detail);
-    println!("  [1] Install / update (check on logon + every 5 minutes)");
-    println!("  [2] Uninstall");
-    println!("  [3] Back");
-    let ans = prompt("Select [3]: ")?;
-    match ans.as_str() {
-        "1" => {
-            let st = service::install(5, false)?;
-            println!("  {} {}", "INSTALLED".green().bold(), st.detail);
-        }
-        "2" => {
-            let st = service::uninstall()?;
-            println!("  {} {}", "REMOVED".green().bold(), st.detail);
-        }
-        _ => {}
     }
     Ok(())
 }

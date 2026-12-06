@@ -1,10 +1,16 @@
-use agy_unlock::cli::{Cli, Commands, RulesAction, ServiceAction};
+use agy_unlock::cli::{
+    Cli, Commands, PluginAction, RulesAction, ServiceAction, ShimAction,
+};
 use agy_unlock::discovery;
 use agy_unlock::engine::{self, ApplyOptions, PatchState};
 use agy_unlock::error::{Result, UnlockError};
+use agy_unlock::i18n::{self, is_zh, t};
 use agy_unlock::journal;
+use agy_unlock::plugin::{self, GuardMode};
+use agy_unlock::relaunch::{self, RelaunchOptions};
 use agy_unlock::rules::{self, Preset};
 use agy_unlock::service;
+use agy_unlock::shim;
 use agy_unlock::watch::{self, WatchConfig};
 use agy_unlock::wizard;
 use clap::{CommandFactory, Parser};
@@ -14,7 +20,9 @@ use std::io::IsTerminal;
 
 fn main() {
     let cli = Cli::parse();
+    i18n::init(cli.lang.map(Into::into));
     let json = cli.json;
+    let verbose = cli.verbose;
     if let Err(err) = dispatch(cli) {
         if json {
             let payload = serde_json::json!({
@@ -24,14 +32,57 @@ fn main() {
             });
             println!("{payload}");
         } else {
-            eprintln!("{} {err}", "error:".red().bold());
+            print_friendly_error(&err, verbose);
         }
         std::process::exit(err.exit_code());
     }
 }
 
+fn print_friendly_error(err: &UnlockError, verbose: bool) {
+    match err {
+        UnlockError::FileLocked(_) => {
+            if is_zh() {
+                eprintln!("{} Antigravity 正在运行，文件被占用。", "!".yellow().bold());
+                eprintln!("  → 推荐：直接运行 {}（自动关闭、补丁并重开）", "agy-unlock relaunch".cyan());
+                eprintln!("  → 或者：先手动退出 Antigravity，再跑 {}", "agy-unlock apply".cyan());
+            } else {
+                eprintln!("{} Antigravity is currently running (file locked).", "!".yellow().bold());
+                eprintln!("  -> Recommended: run {} (closes, patches, reopens)", "agy-unlock relaunch".cyan());
+                eprintln!("  -> Or close Antigravity manually and run {}", "agy-unlock apply".cyan());
+            }
+            if verbose {
+                eprintln!("  {}", err.to_string().dimmed());
+            }
+        }
+        UnlockError::Validation(_) => {
+            if is_zh() {
+                eprintln!("{} 新版规则未全部匹配，已安全中止（未改动任何文件）。", "✗".red().bold());
+                eprintln!("  → 排查命令：{}", "agy-unlock inspect".cyan());
+                eprintln!("  → 详情：{}", err.to_string().dimmed());
+            } else {
+                eprintln!("{} Rule check failed — aborted safely with zero bytes changed.", "✗".red().bold());
+                eprintln!("  -> Diagnose: {}", "agy-unlock inspect".cyan());
+                eprintln!("  -> Detail: {}", err.to_string().dimmed());
+            }
+        }
+        UnlockError::NoTargets => {
+            if is_zh() {
+                eprintln!("{} 未找到 Antigravity 桌面端或 agy CLI。", "!".yellow().bold());
+                eprintln!("  → 手动指定路径：{}", "agy-unlock apply --target <可执行文件路径>".cyan());
+            } else {
+                eprintln!("{} No Antigravity Desktop or agy CLI found.", "!".yellow().bold());
+                eprintln!("  -> Specify manually: {}", "agy-unlock apply --target <path>".cyan());
+            }
+        }
+        _ => {
+            eprintln!("{} {err}", t("错误：", "error: ").red().bold());
+        }
+    }
+}
+
 fn dispatch(cli: Cli) -> Result<()> {
     let json = cli.json;
+    let verbose = cli.verbose;
     let Some(cmd) = cli.command else {
         if !json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
             return wizard::run_wizard();
@@ -53,8 +104,71 @@ fn dispatch(cli: Cli) -> Result<()> {
                     t.version_hint,
                 )?);
             }
+            let pstat = plugin::status().ok();
+            let sstat = shim::status(None).ok();
             if json {
-                print_json(&serde_json::json!({ "ok": true, "targets": rows }))?;
+                print_json(&serde_json::json!({
+                    "ok": true,
+                    "targets": rows,
+                    "plugin": pstat,
+                    "shim": sstat,
+                }))?;
+            } else if !verbose {
+                for r in &rows {
+                    let name = i18n::friendly_target_name(&r.path);
+                    let ver = r
+                        .version_hint
+                        .as_deref()
+                        .map(|v| format!(" (v{v})"))
+                        .unwrap_or_default();
+                    let (icon, badge) = match r.state {
+                        PatchState::Stock => ("·".dimmed(), t("未解锁", "Stock").dimmed()),
+                        PatchState::Patched => ("✓".green().bold(), t("已解锁", "Unlocked").green().bold()),
+                        PatchState::PatchedPartial => ("!".yellow().bold(), t("部分解锁", "Partial").yellow().bold()),
+                        PatchState::UpdatedNeedsRepatch => ("↻".yellow().bold(), t("已更新，需重打", "Updated — repatch needed").yellow().bold()),
+                        PatchState::ModifiedExternally => ("!".red().bold(), t("外部已修改", "Modified").red().bold()),
+                    };
+                    let limits = r
+                        .active_profile
+                        .as_ref()
+                        .filter(|_| matches!(r.state, PatchState::Patched | PatchState::PatchedPartial))
+                        .map(|p| format!("  {}", i18n::fmt_profile_brief(p).dimmed()))
+                        .unwrap_or_default();
+                    let lock = if r.blocking_processes.is_empty() {
+                        String::new()
+                    } else {
+                        t(" [运行中]", " [running]").yellow().to_string()
+                    };
+                    println!("{icon} {name}{ver}  {badge}{limits}{lock}");
+                }
+                let p_on = pstat.as_ref().map_or(false, |s| s.installed && s.enabled_in_config);
+                let s_on = sstat.as_ref().map_or(false, |s| s.installed);
+                println!();
+                if is_zh() {
+                    println!(
+                        "重启自检插件：{}  ·  CLI 自动续补：{}",
+                        if p_on { "已开启".green() } else { "未开启".dimmed() },
+                        if s_on { "已开启".green() } else { "未开启".dimmed() }
+                    );
+                    if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) {
+                        println!("{} 运行 {}（自动关 IDE 补丁并重开）", "下一步：".bold(), "agy-unlock relaunch".cyan());
+                    } else if !p_on {
+                        println!("{} 运行 {} 开启「更新重启自动检测」", "建议：".bold(), "agy-unlock plugin install".cyan());
+                    }
+                    println!("{}", "提示：加 -v 查看路径、SHA-256 与进程详情；无参数运行进入引导菜单。".dimmed());
+                } else {
+                    println!(
+                        "Restart plugin: {}  ·  CLI shim: {}",
+                        if p_on { "enabled".green() } else { "off".dimmed() },
+                        if s_on { "enabled".green() } else { "off".dimmed() }
+                    );
+                    if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) {
+                        println!("{} run {} to close, patch, and reopen Antigravity", "Next:".bold(), "agy-unlock relaunch".cyan());
+                    } else if !p_on {
+                        println!("{} run {} to detect Update & Restart automatically", "Tip:".bold(), "agy-unlock plugin install".cyan());
+                    }
+                    println!("{}", "Add -v for paths, SHA-256, and PIDs. Run with no args for the menu.".dimmed());
+                }
             } else {
                 for r in &rows {
                     let badge = match r.state {
@@ -99,11 +213,12 @@ fn dispatch(cli: Cli) -> Result<()> {
                     }
                     if let Some(ref p) = r.active_profile {
                         println!(
-                            "  limits:  ctx={}  rule_file={}B  rules_budget={}  remote_override_skipped={}",
+                            "  limits:  ctx={}  rule_file={}B  rules_budget={}  remote_ckpt_skip={}  remote_budget_skip={}",
                             fmt_opt(p.context_limit),
                             fmt_opt(p.rule_file_bytes),
                             fmt_opt(p.rules_budget),
-                            p.skip_remote_checkpoint_override
+                            p.skip_remote_checkpoint_override,
+                            p.skip_remote_budget_override
                         );
                         if r.journal_hunk_count > 0 {
                             println!(
@@ -173,6 +288,79 @@ fn dispatch(cli: Cli) -> Result<()> {
 
             if json {
                 print_json(&serde_json::json!({ "ok": true, "profile": prof, "outcomes": outcomes }))?;
+            } else if !verbose {
+                let brief = i18n::fmt_profile_brief(&prof);
+                let mut any_patched = false;
+                let mut any_pending = false;
+                for o in &outcomes {
+                    let name = i18n::friendly_target_name(&o.target_path);
+                    match o.status.as_str() {
+                        "patched" => {
+                            any_patched = true;
+                            println!("{} {name}  {}（{brief}）", "✓".green().bold(), t("已解锁", "Unlocked").green().bold());
+                        }
+                        "repatched" => {
+                            any_patched = true;
+                            println!("{} {name}  {}（{brief}）", "✓".green().bold(), t("已更新档位", "Updated").green().bold());
+                        }
+                        "restored-to-stock" => {
+                            println!("{} {name}  {}", "✓".green().bold(), t("已还原为原版", "Restored to stock").green());
+                        }
+                        "up-to-date" | "no-change" => {
+                            println!("{} {name}  {}", "·".dimmed(), t("已是最新，无需改动", "Already up to date").dimmed());
+                        }
+                        "dry-run" => {
+                            println!(
+                                "{} {name}  {}（{brief}，{} 处 / {} B）",
+                                "·".cyan().bold(),
+                                t("预演通过", "Dry-run OK").cyan(),
+                                o.hunk_count,
+                                o.bytes_modified
+                            );
+                        }
+                        "deferred-pending" => {
+                            any_pending = true;
+                            println!("{} {name}  {}", "!".yellow().bold(), t("运行中，已排队等待下次重打", "Running — queued as pending").yellow());
+                        }
+                        other => println!("· {name}  {other}"),
+                    }
+                    if !o.skipped_rules.is_empty() {
+                        println!(
+                            "  {} {}",
+                            t("跳过规则：", "skipped: ").yellow(),
+                            o.skipped_rules.join(", ")
+                        );
+                    }
+                }
+                println!();
+                if dry_run {
+                    println!(
+                        "{} {}",
+                        t("预演未修改任何文件。正式执行：", "No files modified. Apply with:").dimmed(),
+                        "agy-unlock apply".cyan()
+                    );
+                } else if any_pending {
+                    println!(
+                        "{} {}",
+                        t("想立刻生效？运行：", "Apply immediately with:").bold(),
+                        "agy-unlock relaunch".cyan()
+                    );
+                } else if any_patched {
+                    let p_on = plugin::status().map(|s| s.installed && s.enabled_in_config).unwrap_or(false);
+                    if is_zh() {
+                        println!("{} 重新打开 Antigravity 即可生效。", "下一步：".bold());
+                        if !p_on {
+                            println!("以后点「更新并重启」自动提醒续补：{}", "agy-unlock plugin install".cyan());
+                        }
+                        println!("{}", "还原原版：agy-unlock restore  ·  查看汇编详情：加 -v".dimmed());
+                    } else {
+                        println!("{} Reopen Antigravity for changes to take effect.", "Next:".bold());
+                        if !p_on {
+                            println!("Auto-detect Update & Restart: {}", "agy-unlock plugin install".cyan());
+                        }
+                        println!("{}", "Restore original: agy-unlock restore  ·  Details: pass -v".dimmed());
+                    }
+                }
             } else {
                 for o in &outcomes {
                     let tag = match o.status.as_str() {
@@ -209,10 +397,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                         }
                     }
                     if !o.skipped_rules.is_empty() {
-                        println!(
-                            "  skipped: {}",
-                            o.skipped_rules.join(", ").yellow()
-                        );
+                        println!("  skipped: {}", o.skipped_rules.join(", ").yellow());
                     }
                     if !o.dry_run && !o.new_sha256.is_empty() && o.status != "deferred-pending" {
                         println!(
@@ -225,11 +410,77 @@ fn dispatch(cli: Cli) -> Result<()> {
                         println!("  journal: {jp}");
                     }
                     if o.codesigned {
-                        println!("  sign:    re-signed ad-hoc via codesign (full backup preserved for restore)");
+                        println!("  sign:    re-signed ad-hoc via codesign (full backup preserved)");
                     } else if matches!(o.status.as_str(), "patched" | "repatched") {
-                        println!("  sign:    original vendor signature invalidated (run `agy-unlock restore` to restore bit-exact)");
+                        println!("  sign:    vendor signature cleared (`agy-unlock restore` restores bit-exact)");
                     }
                     println!();
+                }
+            }
+        }
+
+        Commands::Relaunch {
+            preset,
+            rules,
+            allow_partial,
+            full_backup,
+            wait_ms,
+            cdp,
+            app_args,
+            force,
+            no_start,
+            quiet,
+            worker,
+        } => {
+            let out = relaunch::run_relaunch(&RelaunchOptions {
+                profile: preset.map(|p| Preset::from(p).to_profile()),
+                rules_override: rules,
+                allow_partial,
+                full_backup,
+                wait_ms,
+                enable_cdp: cdp,
+                extra_args: app_args,
+                worker,
+                no_start,
+                quiet,
+                force,
+            })?;
+            if json {
+                print_json(&serde_json::json!({ "ok": true, "relaunch": out }))?;
+            } else if !quiet {
+                if out.mode == "detached" {
+                    println!(
+                        "{} {}",
+                        "✓".green().bold(),
+                        t(
+                            "已转入后台执行：Antigravity 将自动关闭、补丁并重新打开（约 3 秒）。",
+                            "Running in background: Antigravity will restart with patches in ~3s."
+                        )
+                    );
+                } else {
+                    let reopened = if out.relaunched_app.is_some() {
+                        t("，已重新打开 Antigravity", ", reopened Antigravity")
+                    } else {
+                        ""
+                    };
+                    if is_zh() {
+                        println!(
+                            "{} 完成（更新 {} 项，无需改动 {} 项）{reopened}。",
+                            "✓".green().bold(),
+                            out.patched_count,
+                            out.skipped_count
+                        );
+                    } else {
+                        println!(
+                            "{} Done ({} patched, {} unchanged){reopened}.",
+                            "✓".green().bold(),
+                            out.patched_count,
+                            out.skipped_count
+                        );
+                    }
+                    if out.cdp_enabled && verbose {
+                        println!("  cdp: --remote-debugging-port=0 preserved");
+                    }
                 }
             }
         }
@@ -252,6 +503,16 @@ fn dispatch(cli: Cli) -> Result<()> {
             }
             if json {
                 print_json(&serde_json::json!({ "ok": true, "outcomes": outcomes }))?;
+            } else if !verbose {
+                for o in &outcomes {
+                    let name = i18n::friendly_target_name(&o.target_path);
+                    let msg = match o.status.as_str() {
+                        "already-stock" => t("本来就是原版", "Already stock"),
+                        "dry-run" => t("校验通过（未改动文件）", "Verified (dry-run)"),
+                        _ => t("已还原为原版（官方签名已恢复）", "Restored bit-exact (signature valid)"),
+                    };
+                    println!("{} {name}  {}", "✓".green().bold(), msg.green());
+                }
             } else {
                 for o in &outcomes {
                     println!(
@@ -264,6 +525,109 @@ fn dispatch(cli: Cli) -> Result<()> {
                         &o.restored_sha256[..16.min(o.restored_sha256.len())]
                     );
                 }
+            }
+        }
+
+        Commands::Plugin { action } => {
+            let st = match action {
+                PluginAction::Install {
+                    auto,
+                    cdp,
+                    no_cdp,
+                    include_stock,
+                } => {
+                    let mode = if auto { GuardMode::Auto } else { GuardMode::Prompt };
+                    let cdp_opt = if cdp {
+                        Some(true)
+                    } else if no_cdp {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    plugin::install(mode, cdp_opt, include_stock)?
+                }
+                PluginAction::Uninstall => plugin::uninstall()?,
+                PluginAction::Status => plugin::status()?,
+            };
+            if json {
+                print_json(&serde_json::json!({ "ok": true, "plugin": st }))?;
+            } else if st.installed && st.enabled_in_config {
+                let m = if st.mode == GuardMode::Auto {
+                    t("全自动", "auto")
+                } else {
+                    t("弹窗确认", "prompt")
+                };
+                if is_zh() {
+                    println!("{} 重启自检插件已开启（模式：{m}）", "✓".green().bold());
+                    println!("  以后在 Antigravity 里点「更新并重启」，重启后会自动检测并 3 秒续补（0 常驻内存）。");
+                    if st.preserve_cdp {
+                        println!("  {}", "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）。".dimmed());
+                    }
+                    println!("  {}", "卸载：agy-unlock plugin uninstall".dimmed());
+                } else {
+                    println!("{} Startup guard plugin enabled (mode: {m}).", "✓".green().bold());
+                    println!("  Runs once after every launch / Update & Restart (zero idle RAM).");
+                    println!("  {}", "Remove: agy-unlock plugin uninstall".dimmed());
+                }
+                if verbose {
+                    println!("  dir: {}", st.plugin_dir);
+                }
+            } else {
+                println!(
+                    "{} {}",
+                    "·".dimmed(),
+                    t(
+                        "重启自检插件未安装（开启：agy-unlock plugin install）",
+                        "Startup guard plugin not installed (enable: agy-unlock plugin install)"
+                    )
+                );
+            }
+        }
+
+        Commands::Shim { action } => {
+            let st = match action {
+                ShimAction::Install { profile } => shim::install(profile.as_deref())?,
+                ShimAction::Uninstall { profile } => shim::uninstall(profile.as_deref())?,
+                ShimAction::Status { profile } => shim::status(profile.as_deref())?,
+            };
+            if json {
+                print_json(&serde_json::json!({ "ok": true, "shim": st }))?;
+            } else if st.installed {
+                if is_zh() {
+                    println!("{} agy CLI 自动续补已开启（重开终端后生效）", "✓".green().bold());
+                    println!("  以后每次运行 agy 前会做 <1ms 检测，发现更新自动先补再跑。");
+                    println!("  {}", "卸载：agy-unlock shim uninstall".dimmed());
+                } else {
+                    println!("{} agy CLI shim installed (open a new terminal).", "✓".green().bold());
+                    println!("  Checks for updates in <1ms before launching agy.");
+                    println!("  {}", "Remove: agy-unlock shim uninstall".dimmed());
+                }
+                if verbose {
+                    for p in &st.profiles {
+                        println!("  profile: {p}");
+                    }
+                }
+            } else {
+                println!(
+                    "{} {}",
+                    "·".dimmed(),
+                    t(
+                        "agy CLI 自动续补未安装（开启：agy-unlock shim install）",
+                        "agy CLI shim not installed (enable: agy-unlock shim install)"
+                    )
+                );
+            }
+        }
+
+        Commands::OnStartup {
+            include_stock,
+            no_ui,
+        } => {
+            let res = plugin::run_on_startup(include_stock, no_ui)?;
+            if json {
+                print_json(&serde_json::json!({ "ok": true, "startup": res }))?;
+            } else {
+                println!("[agy-unlock] {} — {}", res.action, res.detail);
             }
         }
 
@@ -414,10 +778,11 @@ fn dispatch(cli: Cli) -> Result<()> {
                 print_json(&serde_json::json!({ "ok": true, "events": events }))?;
             } else if !quiet {
                 if events.is_empty() {
-                    println!("No targets found to watch.");
+                    println!("{}", t("未发现可监听的目标。", "No targets found to watch."));
                 } else {
                     for ev in &events {
-                        println!("[{}] {} — {}", ev.action.to_uppercase(), ev.target_path, ev.detail);
+                        let name = i18n::friendly_target_name(&ev.target_path);
+                        println!("[{}] {name} — {}", ev.action, ev.detail);
                     }
                 }
             }
@@ -434,13 +799,24 @@ fn dispatch(cli: Cli) -> Result<()> {
             };
             if json {
                 print_json(&serde_json::json!({ "ok": true, "service": st }))?;
+            } else if st.installed {
+                println!(
+                    "{} {} ({}) — {}",
+                    "✓".green().bold(),
+                    st.name,
+                    st.backend,
+                    st.detail
+                );
+                println!(
+                    "  {}",
+                    t(
+                        "提示：桌面端更推荐用 `agy-unlock plugin install` 直接捕获「更新并重启」。",
+                        "Tip: for Desktop Update & Restart, `agy-unlock plugin install` is preferred."
+                    )
+                    .dimmed()
+                );
             } else {
-                let badge = if st.installed {
-                    "INSTALLED".green().bold()
-                } else {
-                    "NOT INSTALLED".dimmed().bold()
-                };
-                println!("[{badge}] {} ({}) — {}", st.name, st.backend, st.detail);
+                println!("· {} ({}) — {}", st.name, st.backend, st.detail);
             }
         }
 
@@ -452,7 +828,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     if json {
                         print_json(&serde_json::json!({ "ok": true, "written": path }))?;
                     } else {
-                        println!("Wrote rule override template to {}", path.display());
+                        println!("{} {}", "✓".green().bold(), path.display());
                     }
                 } else if json {
                     print_json(&serde_json::json!({ "ok": true, "template": tmpl }))?;
@@ -470,9 +846,10 @@ fn dispatch(cli: Cli) -> Result<()> {
                     }))?;
                 } else {
                     println!(
-                        "[{}] `{}` passed schema and safety-policy validation ({} active rules).",
-                        "VALID".green().bold(),
+                        "{} `{}` {} ({} rules)",
+                        "✓".green().bold(),
                         path.display(),
+                        t("规则校验通过", "is valid"),
                         loaded.len()
                     );
                 }
@@ -497,6 +874,8 @@ struct DoctorReport {
     saved_profile: Option<rules::PatchProfile>,
     pending_count: usize,
     codesign_available: bool,
+    plugin: plugin::PluginStatus,
+    shim: shim::ShimStatus,
     service: service::ServiceStatus,
     targets: Vec<engine::TargetStatus>,
     issues: Vec<String>,
@@ -509,6 +888,8 @@ fn run_doctor(
 ) -> Result<()> {
     let sdir = journal::state_dir()?;
     let st = journal::load_state()?;
+    let pstat = plugin::status()?;
+    let sstat = shim::status(None)?;
     let svc = service::status()?;
     let mut issues = Vec::new();
 
@@ -521,7 +902,7 @@ fn run_doctor(
         true
     };
     if cfg!(target_os = "macos") && !codesign_available {
-        issues.push("macOS `codesign` tool not found in PATH; patched ARM64 Mach-O binaries may be killed by AMFI".into());
+        issues.push("macOS `codesign` tool not found in PATH".into());
     }
 
     let targets_res = discovery::resolve_targets(explicit, only);
@@ -532,20 +913,17 @@ fn run_doctor(
                 match engine::inspect_status(&t.path, &t.label, t.kind.as_str(), t.version_hint) {
                     Ok(ts) => {
                         if ts.state == PatchState::UpdatedNeedsRepatch {
-                            issues.push(format!(
-                                "{} updated on disk — run `agy-unlock apply` to re-apply saved profile",
-                                ts.label
-                            ));
+                            issues.push(format!("{} updated — run `agy-unlock relaunch`", ts.label));
                         }
                         if !ts.blocking_processes.is_empty() {
                             issues.push(format!(
-                                "{} is currently locked by {} running process(es)",
+                                "{} currently running ({} process)",
                                 ts.label,
                                 ts.blocking_processes.len()
                             ));
                         }
                         if let Some(ref p) = ts.pending {
-                            issues.push(format!("{} has pending auto-heal: {}", ts.label, p.reason));
+                            issues.push(format!("{} pending: {}", ts.label, p.reason));
                         }
                         statuses.push(ts);
                     }
@@ -568,6 +946,8 @@ fn run_doctor(
         saved_profile: st.saved_profile,
         pending_count: st.pending.len(),
         codesign_available,
+        plugin: pstat,
+        shim: sstat,
         service: svc,
         targets: statuses,
         issues,
@@ -578,23 +958,43 @@ fn run_doctor(
     } else {
         println!(
             "{} v{} ({}/{})",
-            "agy-unlock doctor".bold(),
+            "agy-unlock".bold().cyan(),
             report.version,
             report.os,
             report.arch
         );
-        println!("  state dir:   {}", report.state_dir);
         println!(
-            "  auto-heal:   {} ({})",
-            if report.service.installed { "installed".green() } else { "not installed".dimmed() },
-            report.service.detail
+            "  {} {}  ·  {} {}  ·  {} {}",
+            t("重启插件:", "plugin:"),
+            if report.plugin.installed && report.plugin.enabled_in_config {
+                t("已开启", "on").green()
+            } else {
+                t("未开启", "off").dimmed()
+            },
+            t("CLI 续补:", "shim:"),
+            if report.shim.installed {
+                t("已开启", "on").green()
+            } else {
+                t("未开启", "off").dimmed()
+            },
+            t("定时任务:", "service:"),
+            if report.service.installed {
+                t("已开启", "on").green()
+            } else {
+                t("未开启", "off").dimmed()
+            }
         );
-        println!("  targets:     {} found", report.targets.len());
-        println!("  pending:     {}", report.pending_count);
+        println!(
+            "  {} {}  ·  {} {}",
+            t("发现目标:", "targets:"),
+            report.targets.len(),
+            t("待补队列:", "pending:"),
+            report.pending_count
+        );
         if report.issues.is_empty() {
-            println!("\n{} All checks clean.", "OK".green().bold());
+            println!("\n{} {}", "✓".green().bold(), t("一切正常。", "All checks clean."));
         } else {
-            println!("\n{}:", "Findings".yellow().bold());
+            println!("\n{}", t("待处理项：", "Findings:").yellow().bold());
             for item in &report.issues {
                 println!("  - {item}");
             }

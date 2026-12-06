@@ -940,3 +940,102 @@ fn x86_near_jle_rel32_converts_to_exact_same_target() {
     // E9 11 00 00 00 90 -> VA 0x401000 + 5 + 0x11 = 0x401016
     assert_eq!(patched, vec![0xE9, 0x11, 0x00, 0x00, 0x00, 0x90]);
 }
+
+#[test]
+fn plugin_install_merges_config_json_nondestructively_and_uninstall_cleans_up() {
+    with_isolated_home(|home| {
+        let cfg_dir = home.join("gemini-config");
+        fs::create_dir_all(&cfg_dir).unwrap();
+        let cfg_path = cfg_dir.join("config.json");
+        fs::write(
+            &cfg_path,
+            r#"{
+  "plugins": {
+    "other-plugin": { "enabled": true }
+  },
+  "sidecars": {
+    "other/sidecar": { "enabled": true }
+  },
+  "customKey": 42
+}"#,
+        )
+        .unwrap();
+
+        let prev = std::env::var_os("AGY_UNLOCK_GEMINI_CONFIG");
+        std::env::set_var("AGY_UNLOCK_GEMINI_CONFIG", &cfg_dir);
+
+        let st = agy_unlock::plugin::install(agy_unlock::plugin::GuardMode::Auto, Some(true), false)
+            .unwrap();
+        assert!(st.installed);
+        assert!(st.enabled_in_config);
+        assert_eq!(st.mode, agy_unlock::plugin::GuardMode::Auto);
+        assert!(st.preserve_cdp);
+        assert!(cfg_dir.join("plugins/agy-unlock/plugin.json").is_file());
+        assert!(cfg_dir
+            .join("plugins/agy-unlock/sidecars/agy_unlock/sidecar.json")
+            .is_file());
+
+        // Existing user keys in config.json must stay completely intact!
+        let parsed: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(parsed["customKey"], 42);
+        assert_eq!(parsed["plugins"]["other-plugin"]["enabled"], true);
+        assert_eq!(parsed["plugins"]["agy-unlock"]["enabled"], true);
+        assert_eq!(parsed["sidecars"]["other/sidecar"]["enabled"], true);
+
+        // Uninstall must remove ONLY agy-unlock files and keys.
+        let un = agy_unlock::plugin::uninstall().unwrap();
+        assert!(!un.installed);
+        assert!(!cfg_dir.join("plugins/agy-unlock").exists());
+        let after: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        assert_eq!(after["customKey"], 42);
+        assert_eq!(after["plugins"]["other-plugin"]["enabled"], true);
+        assert!(after["plugins"].get("agy-unlock").is_none());
+
+        match prev {
+            Some(v) => std::env::set_var("AGY_UNLOCK_GEMINI_CONFIG", v),
+            None => std::env::remove_var("AGY_UNLOCK_GEMINI_CONFIG"),
+        }
+    });
+}
+
+#[test]
+fn shim_install_is_idempotent_and_uninstall_preserves_user_profile() {
+    with_isolated_home(|home| {
+        let prof = home.join("profile.ps1");
+        fs::write(&prof, "# user alias\nSet-Alias ll Get-ChildItem\n").unwrap();
+
+        let s1 = agy_unlock::shim::install(Some(&prof)).unwrap();
+        assert!(s1.installed);
+        let text1 = fs::read_to_string(&prof).unwrap();
+        assert!(text1.contains("Set-Alias ll Get-ChildItem"));
+        assert_eq!(text1.matches("# >>> agy-unlock cli shim >>>").count(), 1);
+
+        // Re-install must replace cleanly without duplicating the block.
+        let _ = agy_unlock::shim::install(Some(&prof)).unwrap();
+        let text2 = fs::read_to_string(&prof).unwrap();
+        assert_eq!(text2.matches("# >>> agy-unlock cli shim >>>").count(), 1);
+
+        // Uninstall strips ONLY our marked block.
+        let u = agy_unlock::shim::uninstall(Some(&prof)).unwrap();
+        assert!(!u.installed);
+        let text3 = fs::read_to_string(&prof).unwrap();
+        assert!(text3.contains("Set-Alias ll Get-ChildItem"));
+        assert!(!text3.contains("agy-unlock cli shim"));
+    });
+}
+
+#[test]
+fn i18n_profile_formatting_is_concise() {
+    agy_unlock::i18n::init(Some(agy_unlock::i18n::Lang::Zh));
+    assert_eq!(
+        agy_unlock::i18n::fmt_profile_brief(&Preset::Extended.to_profile()),
+        "上下文 734K · 单规则 1 MiB · 规则预算 128K"
+    );
+    agy_unlock::i18n::init(Some(agy_unlock::i18n::Lang::En));
+    assert_eq!(
+        agy_unlock::i18n::fmt_profile_brief(&Preset::Extended.to_profile()),
+        "context 734K · rule file 1 MiB · rules budget 128K"
+    );
+}

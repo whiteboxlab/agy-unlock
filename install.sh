@@ -55,12 +55,15 @@ mkdir -p "$INSTALL_DIR"
 tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR"
 install -m 0755 "$TMP_DIR/agy-unlock" "$INSTALL_DIR/agy-unlock"
 
-echo "Installed: $INSTALL_DIR/agy-unlock"
+echo ""
+echo "✓ Installed: $INSTALL_DIR/agy-unlock"
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *)
-    echo "Add to PATH if needed:"
-    echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
+    echo "  Add to PATH if needed: export PATH=\"$INSTALL_DIR:\$PATH\""
     ;;
 esac
-echo "Next: run 'agy-unlock status' or 'agy-unlock' for the interactive wizard."
+echo "  Run 'agy-unlock' for the guided menu, or:"
+echo "    agy-unlock relaunch        # close IDE, patch, reopen (~3s)"
+echo "    agy-unlock plugin install  # auto-detect after Update & Restart"
+echo "    agy-unlock shim install    # <1ms auto-heal before running agy"

@@ -67,8 +67,13 @@ try {
         Write-Host "Added $InstallDir to user PATH (open a new terminal if needed)."
     }
 
-    Write-Host "Installed: $dest"
-    Write-Host "Next: run 'agy-unlock status' or 'agy-unlock' for the interactive wizard."
+    Write-Host ""
+    Write-Host "✓ Installed: $dest" -ForegroundColor Green
+    Write-Host "  Run 'agy-unlock' to start the step-by-step menu."
+    Write-Host "  Quick start:"
+    Write-Host "    agy-unlock relaunch        # close IDE, patch, reopen (~3s)"
+    Write-Host "    agy-unlock plugin install  # auto-detect after Update & Restart"
+    Write-Host "    agy-unlock shim install    # <1ms auto-heal before running agy"
 } finally {
     if (Test-Path $tmpDir) {
         Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue

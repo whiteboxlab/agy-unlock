@@ -160,9 +160,14 @@ fn sweep_once(
         let existing = journal::load_journal(&t.path)?;
         let target_state = match existing.as_ref() {
             None => PatchState::Stock,
-            Some(j) if j.patched_sha256 == current_sha => PatchState::Patched,
+            Some(j)
+                if j.patched_sha256 == current_sha
+                    && j.tool_version.as_deref() == Some(env!("CARGO_PKG_VERSION")) =>
+            {
+                PatchState::Patched
+            }
             // An existing journal implies the target is actively managed (`restore` removes it),
-            // so reverting to the same stock SHA-256 (repair reinstall) or a new version both trigger heal.
+            // so repair reinstalls, upstream updates, or tool rule upgrades all trigger heal.
             Some(_) => PatchState::UpdatedNeedsRepatch,
         };
 

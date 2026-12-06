@@ -45,42 +45,34 @@ cargo build --release --locked
 
 ## Usage
 
-Run `agy-unlock` with no arguments in an interactive terminal to start the guided wizard, or use subcommands directly (all commands support `--json`):
+Default output is concise and guided (auto-detects Chinese/English; override with `--lang en|zh`). Pass `-v` / `--verbose` for raw disassembly diffs, offsets, and SHA-256 hashes, or `--json` for scripting.
 
 ```bash
-# Inspect discovered targets, patch state, version, signatures, and locking PIDs
+# Simplest: launch the guided interactive menu
+agy-unlock
+
+# Close Antigravity, apply patch, and reopen automatically (~3s; preserves CDP port for agy-capsule)
+agy-unlock relaunch
+
+# Check patch, plugin, and CLI shim status
 agy-unlock status
 
-# Read-only disassembly & byte diff preview
-agy-unlock apply --preset extended --dry-run
-
-# Apply default `extended` preset (close Antigravity Desktop first)
+# Patch when Antigravity is already closed (or switch presets)
 agy-unlock apply
-
-# Target only CLI or a custom binary path
-agy-unlock apply --only cli --preset balanced
-agy-unlock apply --target /path/to/language_server \
-  --context-limit 734000 \
-  --rule-file-bytes 1048576 \
-  --rules-budget 131072
-
-# Queue as pending if currently locked by a running process
-agy-unlock apply --defer
-
-# Explicitly stop non-ancestor blocking processes (never kills current shell/IDE ancestor chain)
-agy-unlock apply --kill
-
-# Deep inspection, hardcoded size-constant probe, and optional annotated disassembly
-agy-unlock inspect
-agy-unlock inspect --disasm GetCheckpointConfig
+agy-unlock apply --preset max
+agy-unlock apply --dry-run -v
 
 # Bit-exact restore of original vendor-signed binary
 agy-unlock restore
 
-# Background silent auto-heal task (logon + every 5 minutes)
-agy-unlock service install --interval-minutes 5
-agy-unlock service status
-agy-unlock service uninstall
+# Native startup plugin — catches in-app "Update & Restart" (zero idle RAM)
+agy-unlock plugin install          # native Yes/No dialog on updated build (recommended)
+agy-unlock plugin install --auto   # auto-relaunch once per new binary SHA-256
+agy-unlock plugin uninstall
+
+# Lightweight `agy` CLI shell shim (<1ms size+mtime check before launching agy)
+agy-unlock shim install
+agy-unlock shim uninstall
 
 # External TOML rule overrides (survive upstream renames without recompiling)
 agy-unlock rules export-template --out rules.toml

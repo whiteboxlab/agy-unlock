@@ -1,4 +1,5 @@
 use crate::discovery::TargetKind;
+use crate::i18n::Lang;
 use crate::rules::{PatchProfile, Preset};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -7,20 +8,41 @@ use std::path::PathBuf;
 #[command(
     name = "agy-unlock",
     version,
-    about = "Clean-room context window & rules budget patcher for Antigravity Desktop and agy CLI",
-    long_about = "Clean-room Go pclntab + instruction-level patcher for Antigravity Desktop (language_server) \
-                  and agy CLI (agy).\n\n\
-                  Only adjusts local context auto-compaction clamp and rule/customization truncation thresholds. \
-                  Never modifies authentication, billing, quotas, permissions, sandbox, or safety logic.\n\n\
-                  Run with no arguments in an interactive terminal to launch the guided wizard."
+    about = "Simple context & rules budget tuner for Antigravity Desktop and agy CLI",
+    long_about = "Clean-room context auto-compaction & rules budget tool for Antigravity Desktop and agy CLI.\n\
+                  Run `agy-unlock` with no arguments for the interactive guided menu.\n\
+                  Add `-v` / `--verbose` for disassembly diffs, offsets, and SHA-256 details."
 )]
 pub struct Cli {
+    /// Show detailed disassembly diffs, offsets, and SHA-256 hashes
+    #[arg(long, short = 'v', global = true)]
+    pub verbose: bool,
+
     /// Emit machine-readable JSON output
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// Override display language (`zh` or `en`; auto-detected by default)
+    #[arg(long, value_enum, global = true)]
+    pub lang: Option<LangArg>,
+
     #[command(subcommand)]
     pub command: Option<Commands>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum LangArg {
+    Zh,
+    En,
+}
+
+impl From<LangArg> for Lang {
+    fn from(v: LangArg) -> Self {
+        match v {
+            LangArg::Zh => Lang::Zh,
+            LangArg::En => Lang::En,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -57,22 +79,22 @@ impl From<PresetArg> for Preset {
 
 #[derive(Debug, Clone, Args)]
 pub struct TargetArgs {
-    /// Explicit binary path to operate on (repeatable; skips auto-discovery when provided)
+    /// Explicit binary path (repeatable; skips auto-discovery when provided)
     #[arg(long = "target", short = 't')]
     pub targets: Vec<PathBuf>,
 
-    /// Restrict auto-discovery to only Desktop (`ide`) or CLI (`cli`)
+    /// Only touch Desktop (`ide`) or CLI (`cli`)
     #[arg(long, value_enum)]
     pub only: Option<OnlyFilter>,
 }
 
 #[derive(Debug, Clone, Args)]
 pub struct ProfileArgs {
-    /// Built-in preset profile (`balanced`=512K/256KiB/64K, `extended`=734K/1MiB/128K, `max`=820K/2MiB/192K)
+    /// Preset: `balanced` (512K/256KiB/64K), `extended` (734K/1MiB/128K), `max` (820K/2MiB/192K)
     #[arg(long, value_enum, default_value_t = PresetArg::Extended)]
     pub preset: PresetArg,
 
-    /// Override context auto-compaction clamp ceiling (tokens, 64000..=1000000)
+    /// Custom context auto-compaction ceiling (tokens, 64000..=1000000)
     #[arg(long)]
     pub context_limit: Option<u64>,
 
@@ -80,19 +102,19 @@ pub struct ProfileArgs {
     #[arg(long)]
     pub no_context: bool,
 
-    /// Keep remote checkpoint-variant experiment overrides active instead of pinning local ceiling
+    /// Keep remote checkpoint-variant experiment overrides active
     #[arg(long)]
     pub keep_remote_checkpoint_override: bool,
 
-    /// Override single rule file truncation cap (bytes, 24000..=16777216)
+    /// Custom single rule file cap (bytes, 24000..=16777216)
     #[arg(long)]
     pub rule_file_bytes: Option<u64>,
 
-    /// Leave single rule file truncation cap untouched
+    /// Leave single rule file cap untouched
     #[arg(long)]
     pub no_rule_file: bool,
 
-    /// Override aggregate always-on/global rules token budget (tokens, 20000..=512000)
+    /// Custom aggregate rules token budget (tokens, 20000..=512000)
     #[arg(long)]
     pub rules_budget: Option<u64>,
 
@@ -100,15 +122,15 @@ pub struct ProfileArgs {
     #[arg(long)]
     pub no_rules_budget: bool,
 
-    /// Keep remote Mendel rules/customizations budget overrides active (only patch 20000 fallback)
+    /// Keep remote rules/customizations budget overrides active (patch fallback only)
     #[arg(long)]
     pub keep_remote_budget_override: bool,
 
-    /// Optional: also raise workflow markdown truncation cap (bytes, 24000..=16777216)
+    /// Optional: custom workflow markdown cap (bytes, 24000..=16777216)
     #[arg(long)]
     pub workflow_file_bytes: Option<u64>,
 
-    /// Optional: also raise skills/workflows/MCP customizations token budget (tokens, 20000..=512000)
+    /// Optional: custom skills/workflows/MCP customizations token budget (tokens)
     #[arg(long)]
     pub customizations_budget: Option<u64>,
 }
@@ -164,13 +186,13 @@ impl ProfileArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
-    /// Show discovered binaries, patch status, active limits, pending queues, and locking PIDs
+    /// Show patch status for Antigravity Desktop, agy CLI, and auto-heal plugin
     Status {
         #[command(flatten)]
         target: TargetArgs,
     },
 
-    /// Apply (or hot-switch) context & rules threshold patches atomically
+    /// Unlock / switch preset (add `-v` for full disassembly diff)
     Apply {
         #[command(flatten)]
         target: TargetArgs,
@@ -178,58 +200,127 @@ pub enum Commands {
         #[command(flatten)]
         profile: ProfileArgs,
 
-        /// Preview exact disassembly diffs & byte offsets without writing any file
+        /// Preview without writing any file
         #[arg(long)]
         dry_run: bool,
 
-        /// Apply matched rules even if some rule drifted on a new build (default: strict all-or-nothing)
+        /// Apply matched rules even if some rule drifted on a new build
         #[arg(long)]
         allow_partial: bool,
 
-        /// Also write a full untouched `.bak` copy in addition to the lossless KB-sized undo journal
+        /// Also save a full `.bak` copy alongside the KB-sized undo journal
         #[arg(long)]
         full_backup: bool,
 
-        /// If a target binary is locked, queue it as `pending` instead of failing (exit 0)
+        /// Queue as pending instead of failing when locked
         #[arg(long)]
         defer: bool,
 
-        /// Explicitly terminate non-ancestor processes locking the target before writing
+        /// Stop non-ancestor locking processes before writing
         #[arg(long)]
         kill: bool,
 
-        /// Optional external TOML rule override pack
+        /// External TOML rule override pack
         #[arg(long)]
         rules: Option<PathBuf>,
 
-        /// Skip saving this profile as the default for `watch` auto-heal
+        /// Do not save this profile as default for auto-heal
         #[arg(long)]
         no_save_profile: bool,
 
-        /// Always recompute and re-apply patch plan even if journal already reports up-to-date
+        /// Recompute and re-apply even if journal already reports up-to-date
         #[arg(long)]
         force: bool,
     },
 
-    /// Bit-exact restore of original signed binary using the lossless undo journal
+    /// Close Antigravity, apply patch, and reopen it automatically (~3s)
+    Relaunch {
+        /// Optional preset override (defaults to your saved profile)
+        #[arg(long, value_enum)]
+        preset: Option<PresetArg>,
+
+        /// External TOML rule override pack
+        #[arg(long)]
+        rules: Option<PathBuf>,
+
+        /// Allow partial patching if a rule drifted
+        #[arg(long)]
+        allow_partial: bool,
+
+        /// Also save full `.bak` copies
+        #[arg(long)]
+        full_backup: bool,
+
+        /// Delay before stopping Antigravity (ms)
+        #[arg(long, default_value_t = 0)]
+        wait_ms: u64,
+
+        /// Pass `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` on reopen
+        #[arg(long)]
+        cdp: bool,
+
+        /// Extra argument forwarded when reopening Antigravity (repeatable)
+        #[arg(long = "app-arg")]
+        app_args: Vec<String>,
+
+        /// Force re-applying even when journal matches
+        #[arg(long)]
+        force: bool,
+
+        /// Patch and close without reopening Antigravity
+        #[arg(long)]
+        no_start: bool,
+
+        /// Suppress routine output
+        #[arg(long)]
+        quiet: bool,
+
+        /// Internal detached worker flag
+        #[arg(long, hide = true)]
+        worker: bool,
+    },
+
+    /// Restore original vendor-signed binary (bit-exact)
     Restore {
         #[command(flatten)]
         target: TargetArgs,
 
-        /// Verify journal hunks & backup hashes without modifying files
+        /// Verify undo journal without writing files
         #[arg(long)]
         dry_run: bool,
 
-        /// Force restoring from saved full `.bak` copy instead of undo journal
+        /// Force restoring from full `.bak` copy instead of undo journal
         #[arg(long)]
         use_full_backup: bool,
 
-        /// Explicitly terminate non-ancestor processes locking the target before restoring
+        /// Stop non-ancestor locking processes before restoring
         #[arg(long)]
         kill: bool,
     },
 
-    /// Deep read-only binary inspection, rule verification, constant probing, and optional disassembly
+    /// Install/remove native Antigravity startup plugin (catches Update & Restart!)
+    Plugin {
+        #[command(subcommand)]
+        action: PluginAction,
+    },
+
+    /// Install/remove lightweight `agy` shell shim (<1ms update check before CLI runs)
+    Shim {
+        #[command(subcommand)]
+        action: ShimAction,
+    },
+
+    /// Internal sidecar entrypoint invoked automatically on Antigravity startup/restart
+    #[command(hide = true)]
+    OnStartup {
+        #[arg(long)]
+        include_stock: bool,
+
+        #[arg(long)]
+        no_ui: bool,
+    },
+
+    /// Deep read-only binary inspection, constant probe, and annotated disassembly
     Inspect {
         #[command(flatten)]
         target: TargetArgs,
@@ -237,66 +328,53 @@ pub enum Commands {
         #[command(flatten)]
         profile: ProfileArgs,
 
-        /// Optional external TOML rule override pack
         #[arg(long)]
         rules: Option<PathBuf>,
 
-        /// Max probed local size/budget constants per target (0 disables probing)
         #[arg(long, default_value_t = 40)]
         probe_limit: usize,
 
-        /// Disassemble functions matching substring (or `suffix:<exact_suffix>`)
         #[arg(long)]
         disasm: Option<String>,
 
-        /// Max instructions printed per disassembled function
         #[arg(long, default_value_t = 120)]
         disasm_lines: usize,
     },
 
-    /// Watch binaries for auto-updates and re-apply saved profile when idle (never force-kills)
+    /// Watch binaries for updates and re-apply when idle (never force-kills)
     Watch {
         #[command(flatten)]
         target: TargetArgs,
 
-        /// Override saved profile with a preset for this run
         #[arg(long, value_enum)]
         preset: Option<PresetArg>,
 
-        /// Optional external TOML rule override pack
         #[arg(long)]
         rules: Option<PathBuf>,
 
-        /// Poll interval in seconds (continuous mode)
         #[arg(long, default_value_t = 30)]
         interval: u64,
 
-        /// Write-settle delay in ms when a freshly modified binary is detected
         #[arg(long, default_value_t = 1500)]
         settle_ms: u64,
 
-        /// Run a single check-and-heal pass and exit (used by scheduled tasks / timers)
         #[arg(long)]
         once: bool,
 
-        /// Allow partial patching when a rule drifts
         #[arg(long)]
         allow_partial: bool,
 
-        /// Also capture full `.bak` copies when auto-healing
         #[arg(long)]
         full_backup: bool,
 
-        /// Also patch stock binaries that have never been patched before
         #[arg(long)]
         include_stock: bool,
 
-        /// Suppress routine output (ideal for background tasks)
         #[arg(long)]
         quiet: bool,
     },
 
-    /// Manage the OS background auto-heal task (Task Scheduler / launchd / systemd --user)
+    /// Manage optional OS scheduled task (Task Scheduler / launchd / systemd --user)
     Service {
         #[command(subcommand)]
         action: ServiceAction,
@@ -308,7 +386,7 @@ pub enum Commands {
         action: RulesAction,
     },
 
-    /// Check environment health, targets, locks, undo journals, state dir, and auto-heal task
+    /// Check environment health, binaries, locks, plugin, and shim status
     Doctor {
         #[command(flatten)]
         target: TargetArgs,
@@ -316,31 +394,75 @@ pub enum Commands {
 }
 
 #[derive(Debug, Subcommand)]
-pub enum ServiceAction {
-    /// Install logon + periodic silent auto-heal task (never force-kills running sessions)
+pub enum PluginAction {
+    /// Install native sidecar plugin (survives updates; triggers right after Update & Restart)
     Install {
-        /// Check interval in minutes (1..=1440)
-        #[arg(long, default_value_t = 5)]
-        interval_minutes: u32,
+        /// Automatically restart and re-patch once per new build without asking
+        #[arg(long)]
+        auto: bool,
 
-        /// Also auto-patch stock targets not yet patched once
+        /// Keep `--remote-debugging-port=0` when reopening (auto-detected if agy-capsule exists)
+        #[arg(long)]
+        cdp: bool,
+
+        /// Do not pass `--remote-debugging-port=0` when reopening
+        #[arg(long)]
+        no_cdp: bool,
+
+        /// Also check stock binaries that have never been patched before
         #[arg(long)]
         include_stock: bool,
     },
-    /// Remove the auto-heal task and helper files
+    /// Remove the plugin directory and clean ~/.gemini/config/config.json
     Uninstall,
-    /// Show whether the auto-heal task is installed
+    /// Show whether the startup plugin is installed and enabled
+    Status,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ShimAction {
+    /// Add `<1ms` auto-heal wrapper function to your shell profile
+    Install {
+        /// Custom profile file path override
+        #[arg(long)]
+        profile: Option<PathBuf>,
+    },
+    /// Remove only the marked agy-unlock block from your shell profile
+    Uninstall {
+        #[arg(long)]
+        profile: Option<PathBuf>,
+    },
+    /// Show whether the CLI shim is installed
+    Status {
+        #[arg(long)]
+        profile: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ServiceAction {
+    /// Install logon + periodic silent auto-heal task
+    Install {
+        #[arg(long, default_value_t = 5)]
+        interval_minutes: u32,
+
+        #[arg(long)]
+        include_stock: bool,
+    },
+    /// Remove the scheduled task and helper script
+    Uninstall,
+    /// Show scheduled task status
     Status,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum RulesAction {
-    /// Print (or write with --out) a full editable TOML rule pack template
+    /// Print (or write with -o) an editable TOML rule override template
     ExportTemplate {
         #[arg(long, short = 'o')]
         out: Option<PathBuf>,
     },
-    /// Validate syntax, schema version, and safety deny-list of an external TOML rule pack
+    /// Validate syntax and safety policy of an external TOML rule pack
     Validate {
         path: PathBuf,
     },
