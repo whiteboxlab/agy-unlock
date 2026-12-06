@@ -8,6 +8,21 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const JOURNAL_SCHEMA_VERSION: u32 = 1;
+/// Increment ONLY when built-in binary patch rules or instruction encodings actually change.
+/// Pure CLI / UI / sidecar releases keep the same revision so users never get false upgrade alerts.
+pub const BUILTIN_RULES_REV: u32 = 2;
+
+/// Return `true` when an existing journal was written by an older built-in rule revision
+/// (e.g. legacy `v0.1.0` before `jle -> jmp` remote-budget guards were introduced in `v0.1.1`).
+pub fn journal_needs_rule_upgrade(jr: &TargetJournal) -> bool {
+    if let Some(rev) = jr.rules_rev {
+        return rev < BUILTIN_RULES_REV;
+    }
+    match jr.tool_version.as_deref() {
+        None | Some("") | Some("0.1.0") => true,
+        Some(_) => false,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JournalHunk {
@@ -28,6 +43,8 @@ pub struct TargetJournal {
     pub schema_version: u32,
     #[serde(default)]
     pub tool_version: Option<String>,
+    #[serde(default)]
+    pub rules_rev: Option<u32>,
     pub target_path: String,
     pub original_size: u64,
     pub original_sha256: String,
@@ -54,7 +71,11 @@ pub struct PendingEntry {
     pub queued_at_unix: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppState {
     pub schema_version: u32,
     pub saved_profile: Option<PatchProfile>,
@@ -63,8 +84,12 @@ pub struct AppState {
     pub allow_partial: bool,
     #[serde(default)]
     pub guard_mode: crate::plugin::GuardMode,
+    #[serde(default, alias = "notify_policy")]
+    pub toast_policy: crate::plugin::ToastPolicy,
+    #[serde(default = "default_true")]
+    pub footer_badge: bool,
     #[serde(default)]
-    pub notify_policy: crate::notify::NotifyPolicy,
+    pub ui_lang: Option<String>,
     #[serde(default)]
     pub last_notified_patched_sha256: Option<String>,
     #[serde(default)]
@@ -75,6 +100,26 @@ pub struct AppState {
     pub last_auto_relaunch_sha256: Option<String>,
     #[serde(default)]
     pub pending: Vec<PendingEntry>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            schema_version: JOURNAL_SCHEMA_VERSION,
+            saved_profile: None,
+            rules_override_path: None,
+            allow_partial: false,
+            guard_mode: crate::plugin::GuardMode::default(),
+            toast_policy: crate::plugin::ToastPolicy::default(),
+            footer_badge: true,
+            ui_lang: None,
+            last_notified_patched_sha256: None,
+            preserve_cdp: false,
+            extra_launch_args: Vec::new(),
+            last_auto_relaunch_sha256: None,
+            pending: Vec::new(),
+        }
+    }
 }
 
 /// Resolve the state root directory (`$AGY_UNLOCK_HOME`, otherwise `~/.agy-unlock`).

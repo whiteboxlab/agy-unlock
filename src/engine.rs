@@ -203,7 +203,7 @@ pub fn inspect_status(
                 .full_backup_path
                 .as_deref()
                 .map_or(false, |p| Path::new(p).exists());
-            let upgrade_avail = jr.tool_version.as_deref() != Some(env!("CARGO_PKG_VERSION"));
+            let upgrade_avail = journal::journal_needs_rule_upgrade(jr);
             (
                 st,
                 Some(jr.profile.clone()),
@@ -397,7 +397,7 @@ pub fn apply_patch(
     if !opts.force {
         if let Some(ref jr) = existing_journal {
             if jr.patched_sha256 == current_sha256
-                && jr.tool_version.as_deref() == Some(env!("CARGO_PKG_VERSION"))
+                && !journal::journal_needs_rule_upgrade(jr)
                 && jr.profile == *profile
                 && (!jr.partial || opts.allow_partial)
                 && jr.skipped_rules.is_empty()
@@ -656,6 +656,7 @@ pub fn apply_patch(
     let new_journal = TargetJournal {
         schema_version: journal::journal_schema_version(),
         tool_version: Some(env!("CARGO_PKG_VERSION").to_string()),
+        rules_rev: Some(journal::BUILTIN_RULES_REV),
         target_path: path.to_string_lossy().into_owned(),
         original_size: baseline_meta.len(),
         original_sha256: baseline_sha256.clone(),

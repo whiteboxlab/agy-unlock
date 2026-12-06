@@ -1,39 +1,63 @@
-# agy-unlock
+<div align="center">
 
-**Clean-room 上下文压缩阈值与规则体积预算调整工具，同时支持 Antigravity 桌面端（`language_server`）与 `agy` CLI。**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg" />
+  <img alt="agy-unlock" src="assets/banner-dark.svg" width="100%" />
+</picture>
 
-纯 Rust 单文件静态二进制，零运行时依赖（无需安装 Go / Python / Node）。通过直接解析 Go `gopclntab` 与真实指令解码（`iced-x86` / ARM64 定长编解码）定位阈值常量，绝不靠硬编码全包路径或死字节偏移硬改；配合几 KB 大小的无损 Undo Journal，支持档位热切换、逐 bit 校验恢复原版厂商签名，以及可选的后台静默自动续补。
+<br /><br />
 
-[English README](README.en.md) · [AI 辅助安装](docs/ai-install.md)
+<p>
+  <a href="https://github.com/whiteboxlab/agy-unlock/releases/latest">
+    <img src="https://img.shields.io/github/v/release/whiteboxlab/agy-unlock?style=flat-square&color=10B981&label=release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
+  </a>
+  <img src="https://img.shields.io/badge/rust-2.33%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
+  </a>
+</p>
 
-> **安全边界与免责声明**
->
-> - 本工具**只调整本地上下文自动压缩钳制上限与规则/自定义配置截断阈值**，内置硬性安全黑名单（含外置 TOML 规则校验），**绝不修改**鉴权、计费、配额倍率、权限控制、沙箱或安全过滤逻辑。
-> - 修改可执行文件会使原版厂商代码签名失效（macOS 会在原子替换前自动执行 `codesign --force --sign -` 并强制保留整包备份）；运行 `agy-unlock restore` 可逐 bit 校验恢复原始签名文件。
-> - 修改闭源客户端二进制可能与上游服务条款冲突，请自行评估并承担风险；本仓库不包含任何原版二进制片段或反编译源码。
+<p>
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#应用内原生界面">应用内面板</a> ·
+  <a href="#架构与工作原理">工作原理</a> ·
+  <a href="#档位预设与修改位点">档位与位点</a> ·
+  <a href="#命令速查">命令速查</a> ·
+  <a href="#常见问题">常见问题</a> ·
+  <a href="README.en.md"><strong>English</strong></a>
+</p>
+
+</div>
 
 ---
 
-## 为什么重写一个
+Antigravity 桌面端（`language_server`）与 `agy` CLI 在本地写死了三道默认阈值：上下文到达 **256K tokens** 触发自动压缩、单个规则文件超过 **24 KB** 截断、全部规则合计超过 **20K tokens** 丢弃，而且远端配置还会覆写本地回退值。
 
-- **同时覆盖桌面端和 CLI**：自动发现 Antigravity Desktop（`language_server`）与 `agy` CLI，兼容两者之间的方法名分化（例如 `computeTruncatedCustomizations` 与 `applyTruncation`）。
-- **抗升级、零猜测**：不依赖易碎的全包路径和固定偏移；用 `iced-x86` 的 `get_constant_offsets()` 精确取立即数偏移，改后整条指令二次反汇编回环校验；支持别名链、结构化回退匹配和外置 TOML 规则覆盖包（`--rules`）。
-- **小窗口模型不被撑爆**：上下文补丁改的是 `utils.GetCheckpointConfig` 里的 `min(window - reserve, 256000)` 硬钳制，200K 原生窗口的模型依然按自身窗口安全压缩，不会越界报错。
-- **不堆 500 MB `.bak` 垃圾**：修改两个 ~250 MB 文件实际只动几十字节，默认存几 KB 的 JSON Undo Journal（保留原/新完整 SHA-256 与每个 hunk 原字节），支持直接热切档位，回滚时逐 bit 校验原版 SHA-256（也可加 `--full-backup` 额外存整包）。
-- **应对频繁自动更新**：默认不常驻，提供 `watch` 和 `service install`（Windows 隐藏 XML 计划任务 / macOS `launchd` / Linux `systemd --user`），检测到更新后等待写入稳定；空闲时原子重打，运行中被占用则记为 `pending` 等待退出后静默补齐，**绝不强杀正在跑的会话**。
-- **严格全量原子**：默认 `all-or-nothing`，任一启用规则漂移或多重命中即零改动退出并输出诊断（如需跳过漂移项可显式加 `--allow-partial`）。
+**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.33 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
+
+<div align="center">
+  <img src="assets/showcase-antigravity.png" alt="Antigravity 桌面端运行效果：右侧原生 agy-unlock 侧栏面板、右下角淡出轻提示与底栏 734K 胶囊" width="100%" />
+  <p><sub>Antigravity 桌面端实际界面效果：右侧原生 AUX_PANE 侧栏面板、可选底栏 734K 胶囊与右下角自动淡出轻提示</sub></p>
+</div>
 
 ---
 
-## 快速安装
+## 快速开始
 
-### AI 一键代装
+### 方式一：发给 AI 助手自动安装
 
-把下面这句话复制给你的 AI 助手（详见 [docs/ai-install.md](docs/ai-install.md)）：
+把下面这段话直接发给 Claude Code、Codex、Antigravity 等带终端能力的 AI 助手（详细步骤见 [docs/ai-install.md](docs/ai-install.md)）：
 
-> 安装 GitHub 仓库 `whiteboxlab/agy-unlock`（优先从 Release 下载对应系统架构二进制并校验 SHA-256，无包时用 `cargo build --release --locked` 编译），然后先跑 `agy-unlock status` 和 `agy-unlock apply --dry-run` 给我看 diff，不要强杀我当前正在使用的 IDE。
+```text
+帮我安装 whiteboxlab/agy-unlock：从 GitHub Release 下载对应系统的压缩包并校验 SHA-256，放到 PATH 目录后先运行 agy-unlock status 和 agy-unlock apply --dry-run 给我看结果；如果桌面端正在运行，给我一条外部终端可复制执行的单行命令。
+```
 
-### 脚本安装（Release 预编译包）
+### 方式二：一键安装脚本（自动校验 SHA-256）
 
 **Windows（PowerShell）**
 
@@ -47,7 +71,7 @@ irm https://raw.githubusercontent.com/whiteboxlab/agy-unlock/main/install.ps1 | 
 curl -fsSL https://raw.githubusercontent.com/whiteboxlab/agy-unlock/main/install.sh | bash
 ```
 
-### 从源码编译（需要 Rust 1.80+）
+### 方式三：从源码编译
 
 ```bash
 git clone https://github.com/whiteboxlab/agy-unlock.git
@@ -55,125 +79,247 @@ cd agy-unlock
 cargo build --release --locked
 ```
 
-产物位于 `target/release/agy-unlock`（Windows 为 `target\release\agy-unlock.exe`）。
+### 安装后执行
 
----
+直接输入 `agy-unlock` 会进入中英文交互引导菜单，也可以按顺序执行下面几条命令：
 
-## 快速上手
-
-默认输出极简人话并附下一步引导（中英自动识别，`--lang zh|en` 可切；加 `-v` 看底层汇编、偏移和 SHA-256；加 `--json` 给脚本/AI 调用）。
-
-```bash
-# 最简单：无参数运行，进入引导菜单一步步完成
-agy-unlock
-
-# 一键关闭 Antigravity、打补丁并自动重开（约 3 秒，自动保留 agy-capsule 所需 CDP 端口）
+```powershell
+# 1. 自动关闭 Antigravity、写入默认 extended 档位（734K / 1 MiB / 128K）并重开（约 3 秒）
 agy-unlock relaunch
 
-# 查看当前状态
-agy-unlock status
-
-# 手动退出 IDE 后直接解锁 / 切换档位
-agy-unlock apply
-agy-unlock apply --preset max
-agy-unlock apply --dry-run -v
-
-# 随时无损还原原版（恢复官方签名）
-agy-unlock restore
-```
-
-### 更新后自动续补（专为「应用内点更新 → Restart」设计）
-
-- **桌面端（原生 Sidecar 插件，0 常驻内存）**：装在 `~/.gemini/config/plugins/agy-unlock/`，客户端更新不会被删；每次点「更新并重启」打开新版后自动触发一次，跑完即退：
-
-```bash
-# 弹窗确认模式（推荐）：更新重启后弹窗点「是」，3 秒补完自动重开；首次/变更时弹静音桌面轻提示确认生效上限
+# 2. 开启原生应用内右侧面板与更新检测（重启后在 Antigravity 右侧辅助栏打开）
 agy-unlock plugin install
 
-# 全自动模式：更新重启后自动补完重开一次（按 SHA-256 防重启死循环）
-agy-unlock plugin install --auto
-
-# 轻提示策略：on-change（默认，不刷屏）/ always（每次启动）/ off（关闭）
-agy-unlock plugin install --notify always
-agy-unlock plugin notify-test
-
-# 查看 / 卸载插件
-agy-unlock plugin status
-agy-unlock plugin uninstall
-```
-
-- **`agy` CLI（`<1ms` Shell 包装）**：每次运行 `agy` 前仅比对文件大小与修改时间，更新了才先补再跑：
-
-```bash
+# 3. 为 agy CLI 开启启动前 <1ms 更新检测与自动续补（重开终端后生效）
 agy-unlock shim install
+
+# 4. 可选：在桌面快捷方式上启用本机 127.0.0.1 CDP 端口，解锁窗口内轻提示与底栏 734K 胶囊
+agy-unlock cdp enable
+```
+
+> 正在使用 Antigravity 时，请在**外部终端**（Windows Terminal / PowerShell / 系统终端）运行 `agy-unlock relaunch`，避免在 IDE 自身内置终端里关闭宿主进程。
+
+---
+
+## 核心特性
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>双端同源支持</strong><br />
+      同时自动发现并调整 Antigravity 桌面端（<code>language_server</code>）与 <code>agy</code> CLI，支持 x86-64 与 ARM64 双架构，完整覆盖 PE64、Mach-O Universal 与 ELF64。
+    </td>
+    <td width="50%" valign="top">
+      <strong>远端覆写分支一并处理</strong><br />
+      同步改写 <code>applyFeatureProviderCheckpointOverrideConfig</code> 的条件跳转，并将 <code>RulesBudget</code> / <code>CustomizationsBudget</code> 的 <code>jle</code> 改为 <code>jmp</code>，实测 82.4 KB 全局与工作区规则可全量注入、会话推进至 713.9K / 734.0K 不触发提前压缩。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>3.7 KB 无损日志与热切档位</strong><br />
+      记录原始与补丁 SHA-256 及每处 hunk 的精确字节，免去数百 MB <code>.bak</code> 副本。切换档位时直接基于原始基线重算；执行 <code>agy-unlock restore</code> 逐字节恢复并校验厂商数字签名。
+    </td>
+    <td width="50%" valign="top">
+      <strong>全有或全无写入与结构回退</strong><br />
+      全部规则通过位宽、偏移与防重叠校验后才通过临时文件原子替换；任一规则漂移则零字节中止（可显式传 <code>--allow-partial</code>）。上游方法改名时自动启用调用图结构回退定位。
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>应用内原生面板</strong><br />
+      纯 Rust 内嵌本地 HTTP 服务接入 Antigravity <code>SIDECAR_UI_ENTRYPOINT_AUX_PANE</code>，跟随宿主明暗主题，动态更新标签标题（<code>734K</code> / <code>需续补</code>），支持中英切换、一键换档与两步确认还原。
+    </td>
+    <td width="50%" valign="top">
+      <strong>单图标重启与版本自愈</strong><br />
+      Windows 重启优先通过 <code>explorer.exe</code> 拉起已固定的任务栏/开始菜单 <code>.lnk</code> 快捷方式，保持 <code>AppUserModelID</code> 一致，任务栏只保留一个合并图标。CLI 侧通过 <code>&lt;1ms</code> Shell Shim 在运行前自动续补。
+    </td>
+  </tr>
+</table>
+
+---
+
+## 应用内原生界面
+
+`agy-unlock plugin install` 会把插件清单与 `logo.svg` 写入 `~/.gemini/config/plugins/agy-unlock/`，无损合并 `~/.gemini/config/config.json`（保留其余插件与配置项）。整套界面运行在 Antigravity 窗口内部，包含两层：
+
+1. **原生侧栏面板（开箱即用，无需 CDP）**：由 `agy-unlock sidecar` 在 `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` 提供服务并校验 `X-Sidecar-Token`。面板通过官方 `theme-change` CSS 变量自动适配暗色/浅色主题，展示三项容量对比刻度条、档位预设、桌面端与 CLI 状态、自愈开关与两步确认还原。
+2. **可选本机 CDP 浮层（`agy-unlock cdp enable`）**：当 Antigravity 暴露本机 `DevToolsActivePort`（`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`）时，自动通过纯 Rust WebSocket 注入 Shadow DOM 隔离的轻量提示，随时可用 `agy-unlock cdp disable` 撤回：
+   - **生效轻提示 Toast**：右下角短暂淡出（默认 `on-change` 仅首次解锁或版本更新后提示，可切 `always` / `off`）。
+   - **更新操作条**：检测到 Antigravity 自动更新覆盖后在右下角出现，点一下「续补并重启」即可在后台完成重打并重开。
+   - **底栏状态胶囊**：在输入框底栏模型选择器旁显示 `734K` / `需续补` / `256K` 迷你徽章，与 `agy-capsule` 正常共存。
+
+<div align="center">
+  <img src="assets/panel-modes.png" alt="暗色主题、浅色主题、更新待续补态及三种本机 CDP 浮层" width="100%" />
+  <p><sub>上：原生 AUX_PANE 面板三种状态（暗色 / 浅色自动适配 / 更新待续补）　下：可选本机 CDP 窗口内浮层组件</sub></p>
+</div>
+
+---
+
+## 架构与工作原理
+
+<div align="center">
+  <img src="assets/architecture.svg" alt="agy-unlock 架构与无损自愈链路" width="100%" />
+</div>
+
+1. **容器与切片解析**：基于 `object` 读取 PE64、Mach-O（含 Universal Fat 逐切片处理）与 ELF64 的 `.text` 节区与签名目录。
+2. **Go 符号表定位**：内置 Go 1.20+ `gopclntab` 解析器（magic `0xFFFFFFF1`），当 `textStart == 0` 时自动从 `moduledata` / `.text` 恢复基址（已实测 Google 内部 `go1.28-20261102-RC01`）。
+3. **双架构指令重编码**：
+   - **x86-64**：使用 `iced-x86` 完整反汇编目标函数，通过 `get_constant_offsets()` 精确锁定 `imm32` 字节偏移，拒绝 `imm8` 窄指令与有符号溢出；支持短跳转 `jle`（`7E` → `EB`）与近跳转 `jle rel32`（`0F 8E` → `E9 + 90`）原地重编码。
+   - **ARM64**：解码 `MOVZ` / `MOVZ+MOVK` 32 位立即数对（单条 `MOVZ` 严格校验 16 位移位对齐，无法编码时直接报错中止），以及 `CBNZ` / `B.LE` 分支指令。
+4. **原子替换与规则修订号**：先在状态目录写入临时文件校验完整 SHA-256，再调用 `MoveFileExW`（Windows）或 `rename`（Unix）原地替换。日志独立记录 `rules_rev` 修订号，纯 UI 或 CLI 版本更新时不会误报规则更新。
+
+> 规则引擎内置明确的范围与数值边界校验，只定位并修改下表列出的上下文压缩与规则截断位点；通过 `--rules <file.toml>` 加载的外部规则包同样经过这套校验。
+
+---
+
+## 档位预设与修改位点
+
+### 内置档位
+
+| 档位 | 上下文自动压缩上限 | 单规则文件上限 | 规则总 Token 预算 | ARM64 单 `MOVZ` 对齐 | 说明 |
+| --- | ---: | ---: | ---: | :---: | --- |
+| 原版默认 | `256,000` | `24,000 B` | `20,000` | — | 官方出厂值 |
+| `balanced` | `512,000` | `256 KiB` | `64K` (`65,536`) | 是 | 适度扩容 |
+| **`extended`（默认）** | **`734,000`** | **`1 MiB`** | **`128K` (`131,072`)** | **是** | 日常主力档位 |
+| `max` | `820,000` | `2 MiB` | `192K` (`196,608`) | 是 | 超长会话 / 大规则库 |
+
+也支持任意自定义数值（均带安全上下界检查）：
+
+```powershell
+agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget 131072
+```
+
+### 修改位点（6 核心 + 3 可选）
+
+| 规则 ID | 目标 Go 符号后缀 | 默认值 / 指令 | 作用 | 默认启用 |
+| --- | --- | --- | --- | :---: |
+| `checkpoint_clamp` | `utils.GetCheckpointConfig` | 3× `256,000` (`0x3E800`) | 抬高上下文自动压缩上限（200K 等小窗模型仍受自身窗口限制） | 核心 |
+| `checkpoint_override_guard` | `config.applyFeatureProviderCheckpointOverrideConfig` | `jne` → `nop; nop` | 跳过远端 checkpoint 实验覆写 | 核心 |
+| `rule_file_global` | `customizations.(*Manager).readGlobalRules` | `24,000` B | 抬高全局规则单文件截断上限 | 核心 |
+| `rule_file_workspace` | `customizations.(*Manager).parseRuleFile` | `24,000` B | 抬高工作区规则单文件截断上限 | 核心 |
+| `rules_budget_enforce` | `customizations.(*Manager).computeTruncatedCustomizations` / `applyTruncation` | 第 2 处 `20,000` + `jle → jmp` | 抬高规则总预算并跳过远端覆写（支持调用图回退） | 核心 |
+| `rules_budget_report` | `language_server.(*Server).GetTokenBase` | 第 2 处 `20,000` + `jle → jmp` | 同步 token 统计口径并跳过远端覆写 | 核心 |
+| `workflow_file_limit` | `workflowSpecFromParsed` | `24,000` B | `--workflow-file-bytes` 抬高 workflow 单文件上限 | 可选 |
+| `customizations_budget_enforce` | 同 `rules_budget_enforce` | 第 1 处 `20,000` + `jle → jmp` | `--customizations-budget` 抬高 skills/workflows/MCP 总预算 | 可选 |
+| `customizations_budget_report` | `language_server.(*Server).GetTokenBase` | 第 1 处 `20,000` + `jle → jmp` | 同步 customizations 统计口径 | 可选 |
+
+> `agy` CLI `1.5.24+` 本身也支持环境变量 `AGY_CLI_AUTO_COMPACT_OVERRIDE`（例如 `734000` 或 `75%`），`agy-unlock status -v` 会一并显示当前是否已设置。
+
+---
+
+## 命令速查
+
+所有子命令均支持 `--json`（机器可读输出）、`-v` / `--verbose`（显示路径、SHA-256 与逐条反汇编 diff）和 `--lang zh|en`（默认自动识别系统语言）。
+
+| 命令 | 说明 |
+| --- | --- |
+| `agy-unlock` | 无参数启动交互式引导菜单 |
+| `agy-unlock relaunch [--preset <p>] [--restore] [--cdp]` | 关闭 Antigravity、写入或还原补丁并通过原快捷方式重开 |
+| `agy-unlock status [-v] [--only ide\|cli]` | 查看桌面端、CLI、原生插件、CDP 浮层与 CLI Shim 状态 |
+| `agy-unlock apply [--preset <p>] [--dry-run] [--force]` | 应用或热切档位（`--dry-run` 仅预演不写盘） |
+| `agy-unlock restore [--dry-run] [--use-full-backup]` | 按 Undo Journal 逐字节还原官方签名原版 |
+| `agy-unlock plugin install [--auto] [--toast on-change\|always\|off] [--no-badge]` | 安装原生右侧栏插件（`--auto` 开启更新后自动重开一次） |
+| `agy-unlock plugin status \| uninstall` | 查看或彻底卸载插件并清理窗口内浮层 |
+| `agy-unlock cdp enable \| disable \| status` | 开关快捷方式上的本机 `127.0.0.1` CDP 调试参数 |
+| `agy-unlock shim install \| uninstall \| status` | 安装或移除 Shell Profile 里的 `<1ms` CLI 自动续补包装 |
+| `agy-unlock inspect [--disasm <pattern>]` | 只读深度分析二进制切片、规则匹配状态与本地常量探测 |
+| `agy-unlock watch [--once] [--interval 30]` | 监听二进制变化并在空闲时静默续补 |
+| `agy-unlock service install \| uninstall \| status` | 可选系统定时任务（Task Scheduler / launchd / systemd） |
+| `agy-unlock rules export-template \| validate <path>` | 导出或校验外部 TOML 规则覆盖包 |
+| `agy-unlock doctor` | 一键排查发现目标、文件锁、签名工具与插件健康状态 |
+
+<details>
+<summary><strong>退出码与环境变量</strong></summary>
+
+- `0`：成功
+- `1`：配置 / I/O / 常规错误
+- `2`：规则校验未匹配（严格模式下零字节改动）
+- `3`：目标文件被正在运行的进程占用（建议使用 `agy-unlock relaunch`）
+- `6`：回滚日志校验失败或文件已被外部修改（零字节改动）
+- `AGY_UNLOCK_HOME`：自定义状态与日志目录（默认 `~/.agy-unlock`）
+- `AGY_UNLOCK_GEMINI_CONFIG`：自定义插件配置目录（默认 `~/.gemini/config`）
+
+</details>
+
+---
+
+## 平台与验证状态
+
+| 平台 / 架构 | Release 预编译 | 验证状态 |
+| --- | :---: | --- |
+| Windows `x86_64` | 是（`+crt-static`） | **实机全链路验证**：Desktop `v44.9.1`（`210 MB`）与 CLI `v1.5.24`（`241 MB`），10 hunks / 34 B，还原后 Authenticode 签名恢复 `Valid` |
+| Windows `aarch64` | 是 | GitHub Actions 交叉编译通过 |
+| macOS `aarch64` / `x86_64` | 是 | GitHub Actions 编译通过 + 合成 ARM64 / x86-64 对抗测试覆盖（支持 `codesign` ad-hoc 重签） |
+| Linux `x86_64` / `aarch64` | 是 | GitHub Actions 编译通过 + 19 项合成 ELF64 对抗测试全绿 |
+
+---
+
+## 常见问题
+
+<details>
+<summary><strong>抬高上限后，200K 上下文的小模型会报错吗？</strong></summary>
+
+不会。`utils.GetCheckpointConfig` 里修改的是最大自动压缩钳制值，每个模型仍会先按自身的上下文窗口上限取较小值，200K 模型保持原有压缩边界。
+
+</details>
+
+<details>
+<summary><strong>修改后的可执行文件数字签名会失效吗？怎么恢复？</strong></summary>
+
+原地修改 34 字节后，Windows PE 的 Authenticode 签名会失效（macOS 会自动做 ad-hoc `codesign` 并保留完整备份）。随时执行 `agy-unlock restore` 或 `agy-unlock relaunch --restore`，工具会用 `~3.7 KB` 的 Undo Journal 逐字节还原并校验 `SHA-256`，原始 `Google LLC` 签名会立刻恢复为 `Valid`。
+
+</details>
+
+<details>
+<summary><strong>Antigravity 自动更新后会怎样？</strong></summary>
+
+官方更新会覆盖 `language_server`。如果你安装了 `agy-unlock plugin install`：
+- 默认 `prompt` 模式下，重启后右侧面板标题会变为 `需续补`（开启 CDP 时右下角还会出现应用内操作条），点一下「立即续补并重启」即可在 3 秒内恢复。
+- 加了 `--auto` 参数时，每个新版本会自动重启续补一次。
+- 如果上游改动了指令结构导致规则未匹配，严格模式会直接中止并保持原版二进制零改动。
+
+</details>
+
+<details>
+<summary><strong>会和 agy-capsule 冲突吗？</strong></summary>
+
+不会。两者都复用 Antigravity 自身的 `127.0.0.1` 随机端口 CDP 参数（`--remote-debugging-port=0`）。`agy-unlock plugin install` 与 `relaunch` 会自动检测并保留该参数；底栏 `734K` 胶囊使用独立属性 `data-agy-unlock-pill` 追加在模型选择器旁边，也可以随时在面板里关闭或传 `--no-badge`。
+
+</details>
+
+<details>
+<summary><strong>Windows 11 重启后任务栏会出现两个图标吗？</strong></summary>
+
+`v0.3.0` 的 `relaunch` 在 Windows 上会优先查找并由 `explorer.exe` 拉起你已固定的 `TaskBar` / 开始菜单 / 桌面 `Antigravity.lnk` 快捷方式，完整继承 `AppUserModelID`，与原固定图标合并为同一个。
+
+</details>
+
+<details>
+<summary><strong>如何彻底卸载并还原？</strong></summary>
+
+```powershell
+agy-unlock plugin uninstall
 agy-unlock shim uninstall
+agy-unlock cdp disable      # 仅当你之前手动开启过 CDP 时需要
+agy-unlock relaunch --restore
 ```
 
-- **可选定时任务**（仅适合无人值守/脚本环境）：`agy-unlock service install --interval-minutes 30` / `uninstall`。
+随后删除 `~/.local/bin/agy-unlock.exe`（或 macOS/Linux 下的 `~/.local/bin/agy-unlock`）与 `~/.agy-unlock/` 即可。
 
-### 外置规则覆盖包（上游改名时免重编译）
-
-```bash
-agy-unlock rules export-template --out rules.toml
-agy-unlock rules validate rules.toml
-agy-unlock apply --rules rules.toml --dry-run
-```
-
----
-
-## 预设档位与补丁项
-
-| 档位 | 上下文钳制（`--context-limit`） | 单规则文件上限（`--rule-file-bytes`） | 总规则预算（`--rules-budget`） |
-| --- | ---: | ---: | ---: |
-| 原版默认 | `256,000` tokens（且可被远端实验覆盖缩小） | `24,000` B（`24 KB`） | `20,000` tokens |
-| `balanced` | `512,000` tokens | `262,144` B（`256 KiB`） | `65,536` tokens |
-| `extended`（默认） | `734,000` tokens | `1,048,576` B（`1 MiB`） | `131,072` tokens |
-| `max` | `820,000` tokens | `2,097,152` B（`2 MiB`） | `196,608` tokens |
-
-- 独立开关：`--no-context`、`--no-rule-file`、`--no-rules-budget`、`--keep-remote-checkpoint-override`、`--keep-remote-budget-override`、`--force`。
-- 可选扩展项（默认关闭）：`--workflow-file-bytes`（workflow 文档截断上限）、`--customizations-budget`（skills / workflows / MCP 工具总预算，独立于 rules 预算）。
-- **CLI 原生环境变量提示**：`agy` CLI `1.5.24` 内置 `AGY_CLI_AUTO_COMPACT_OVERRIDE`（支持 token 数如 `734000` 或百分比如 `75%`），`agy-unlock status` 会自动检测并提示。
-
----
-
-## 核心规则与平台验证状态
-
-| 规则 ID | 作用 | 目标函数（后缀匹配） |
-| --- | --- | --- |
-| `checkpoint_clamp` | 抬高 256K 自动压缩钳制上限（3 处 `imm32`） | `utils.GetCheckpointConfig` |
-| `checkpoint_override_guard` | 跳过远端 `checkpoint-variant` 实验覆盖分支（1 处 `jne -> nop`） | `config.applyFeatureProviderCheckpointOverrideConfig` |
-| `rule_file_global` | 抬高全局规则文件截断上限（`24,000` B） | `customizations.(*Manager).readGlobalRules` |
-| `rule_file_workspace` | 抬高工作区规则文件截断上限（`24,000` B） | `customizations.(*Manager).parseRuleFile` |
-| `rules_budget_enforce` | 抬高总规则预算默认值（第 2 个 `20,000`，含结构化回退） | `customizations.(*Manager).computeTruncatedCustomizations` / `applyTruncation` |
-| `rules_budget_report` | 同步 `GetTokenBase` 上报的 `RulesBudget`（第 2 个 `20,000`） | `language_server.(*Server).GetTokenBase` |
-
-| 平台 / 架构 | 格式 | 验证状态 |
-| --- | --- | --- |
-| Windows `x86_64` | PE32+ | **真机二进制验证通过**（Antigravity Desktop `44.9.1` + `agy` CLI `1.5.24`，Go `1.28-RC01`，含无损回滚恢复有效 `CN=Google LLC` 签名） |
-| Linux `x86_64` / `aarch64` | ELF64 | 指令编解码器 + 合成 Go `gopclntab` 夹具测试 + CI 构建验证（待实机反馈） |
-| macOS `aarch64` / `x86_64` | Mach-O / Universal Fat | 解析器 + 指令编解码器 + CI 构建验证（待实机反馈；已内置自动 `codesign` 与整包备份） |
-
----
-
-## 数据目录与退出码
-
-- 默认状态目录：`~/.agy-unlock`（可通过环境变量 `AGY_UNLOCK_HOME` 重定向）。
-- 退出码：`0` 成功 · `1` 一般错误 · `2` 严格规则校验失败（未改文件） · `3` 文件被运行中进程锁定 · `4` 未发现目标 · `5` 格式或 `gopclntab` 不支持 · `6` Undo Journal 校验/哈希不匹配。
+</details>
 
 ---
 
 ## English Summary
 
-**agy-unlock** is a clean-room, single-binary Rust tool for adjusting local context auto-compaction clamp thresholds and rule/customization truncation limits in both **Antigravity Desktop (`language_server`)** and **`agy` CLI**.
+**agy-unlock** is a standalone Rust binary (`2.33 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
 
-- **Zero runtime dependencies**: static native binary (no Go/Python/Node needed).
-- **Instruction-accurate**: parses Go `gopclntab` (`1.16` / `1.18` / `1.20+`, tested on `go1.28-RC01`) directly and patches via `iced-x86` exact `ConstantOffsets` (plus clean-room ARM64 decoding/encoding) with round-trip re-decode checks, alias chains, structural fallback against method renames, and external TOML rule overrides (`--rules`).
-- **Lossless KB-sized Undo Journal**: hot-switch presets directly and restore the exact vendor-signed binary bit-for-bit verified by full SHA-256 (no 500 MB `.bak` piles; optional `--full-backup`, automatic on macOS before ad-hoc `codesign`).
-- **Strict safety scope**: never touches auth, billing, quotas, permissions, sandbox, or safety-filter code (enforced with a hard deny-list on external rule packs).
-- **Update survival**: optional `watch` and OS native scheduled auto-heal (`service install`) re-apply your saved profile when the binary is idle and queue `pending` when locked without ever force-killing live sessions.
+It ships with a native Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` panel (dark/light theme adaptive), optional loopback CDP in-app toast / update bar / footer badge, single-icon `.lnk` relaunch on Windows 11, and a `<1ms` shell shim for `agy` CLI.
 
-See [README.en.md](README.en.md) for the full English documentation.
+Full English documentation: **[README.en.md](README.en.md)**.
 
-## License
+---
 
-[MIT](LICENSE)
+## 许可与声明
+
+基于 [MIT License](LICENSE) 开源。`Antigravity` 为 Google LLC 商标，本项目为 [WhiteBox](https://github.com/whiteboxlab) 独立维护的开源工具。修改本地可执行文件前建议确认符合你的使用环境要求，并可通过 `agy-unlock restore` 随时无损回滚。

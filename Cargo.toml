@@ -1,9 +1,9 @@
 [package]
 name = "agy-unlock"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
-description = "Clean-room context window & rules budget patcher for Antigravity Desktop and agy CLI"
+description = "Context window & rules budget tuner for Antigravity Desktop and agy CLI"
 readme = "README.md"
 repository = "https://github.com/whiteboxlab/agy-unlock"
 keywords = ["antigravity", "agy", "cli", "patcher", "context"]
@@ -28,8 +28,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_System_Diagnostics_ToolHelp",
-    "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

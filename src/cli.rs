@@ -1,6 +1,6 @@
 use crate::discovery::TargetKind;
 use crate::i18n::Lang;
-use crate::notify::NotifyPolicy;
+use crate::plugin::ToastPolicy;
 use crate::rules::{PatchProfile, Preset};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use std::path::PathBuf;
     name = "agy-unlock",
     version,
     about = "Simple context & rules budget tuner for Antigravity Desktop and agy CLI",
-    long_about = "Clean-room context auto-compaction & rules budget tool for Antigravity Desktop and agy CLI.\n\
+    long_about = "Context auto-compaction & rules budget tuner for Antigravity Desktop and agy CLI.\n\
                   Run `agy-unlock` with no arguments for the interactive guided menu.\n\
                   Add `-v` / `--verbose` for disassembly diffs, offsets, and SHA-256 details."
 )]
@@ -268,6 +268,10 @@ pub enum Commands {
         #[arg(long)]
         force: bool,
 
+        /// Restore original vendor-signed binaries instead of applying patches
+        #[arg(long)]
+        restore: bool,
+
         /// Patch and close without reopening Antigravity
         #[arg(long)]
         no_start: bool,
@@ -299,10 +303,16 @@ pub enum Commands {
         kill: bool,
     },
 
-    /// Install/remove native Antigravity startup plugin (catches Update & Restart!)
+    /// Install/remove native in-app Antigravity sidecar panel + Update & Restart guard
     Plugin {
         #[command(subcommand)]
         action: PluginAction,
+    },
+
+    /// Configure optional local CDP port on Antigravity shortcuts for in-app toast & footer pill
+    Cdp {
+        #[command(subcommand)]
+        action: CdpAction,
     },
 
     /// Install/remove lightweight `agy` shell shim (<1ms update check before CLI runs)
@@ -311,14 +321,12 @@ pub enum Commands {
         action: ShimAction,
     },
 
-    /// Internal sidecar entrypoint invoked automatically on Antigravity startup/restart
+    /// Run native Antigravity sidecar UI server (use `--preview-port` for browser preview)
     #[command(hide = true)]
-    OnStartup {
+    Sidecar {
+        /// Standalone local HTTP preview port (bypasses host auth token; read-only actions)
         #[arg(long)]
-        include_stock: bool,
-
-        #[arg(long)]
-        no_ui: bool,
+        preview_port: Option<u16>,
     },
 
     /// Deep read-only binary inspection, constant probe, and annotated disassembly
@@ -395,52 +403,60 @@ pub enum Commands {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum NotifyArg {
+pub enum ToastArg {
     OnChange,
     Always,
     Off,
 }
 
-impl From<NotifyArg> for NotifyPolicy {
-    fn from(v: NotifyArg) -> Self {
+impl From<ToastArg> for ToastPolicy {
+    fn from(v: ToastArg) -> Self {
         match v {
-            NotifyArg::OnChange => NotifyPolicy::OnChange,
-            NotifyArg::Always => NotifyPolicy::Always,
-            NotifyArg::Off => NotifyPolicy::Off,
+            ToastArg::OnChange => ToastPolicy::OnChange,
+            ToastArg::Always => ToastPolicy::Always,
+            ToastArg::Off => ToastPolicy::Off,
         }
     }
 }
 
 #[derive(Debug, Subcommand)]
 pub enum PluginAction {
-    /// Install native sidecar plugin (survives updates; triggers right after Update & Restart)
+    /// Install native in-app side panel plugin (zero OS popups; survives updates)
     Install {
         /// Automatically restart and re-patch once per new build without asking
         #[arg(long)]
         auto: bool,
 
-        /// Silent OS toast policy when Antigravity starts patched (`on-change` [default], `always`, `off`)
-        #[arg(long, value_enum, default_value_t = NotifyArg::OnChange)]
-        notify: NotifyArg,
+        /// Optional in-app CDP toast policy (`on-change` [default], `always`, `off`)
+        #[arg(long, value_enum, default_value_t = ToastArg::OnChange)]
+        toast: ToastArg,
 
-        /// Keep `--remote-debugging-port=0` when reopening (auto-detected if agy-capsule exists)
+        /// Hide the optional compact `734K` badge inside the Antigravity composer footer
+        #[arg(long)]
+        no_badge: bool,
+
+        /// Keep `--remote-debugging-port=0` when reopening (auto-detected by default)
         #[arg(long)]
         cdp: bool,
 
         /// Do not pass `--remote-debugging-port=0` when reopening
         #[arg(long)]
         no_cdp: bool,
-
-        /// Also check stock binaries that have never been patched before
-        #[arg(long)]
-        include_stock: bool,
     },
-    /// Remove the plugin directory and clean ~/.gemini/config/config.json
+    /// Remove the plugin directory, clean ~/.gemini/config/config.json, and clear any overlay
     Uninstall,
-    /// Show whether the startup plugin is installed and enabled
+    /// Show whether the in-app sidecar plugin and optional CDP overlay are active
     Status,
-    /// Send a sample silent OS toast notification to preview what users see
-    NotifyTest,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CdpAction {
+    /// Add `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` to shortcuts
+    Enable,
+    /// Remove the loopback debugging flags from Antigravity shortcuts
+    Disable,
+    /// Check whether Antigravity currently exposes loopback `DevToolsActivePort`
+    Status,
 }
 
 #[derive(Debug, Subcommand)]

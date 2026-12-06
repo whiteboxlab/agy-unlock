@@ -1,16 +1,18 @@
+use agy_unlock::cdp;
 use agy_unlock::cli::{
-    Cli, Commands, PluginAction, RulesAction, ServiceAction, ShimAction,
+    CdpAction, Cli, Commands, PluginAction, RulesAction, ServiceAction, ShimAction,
 };
 use agy_unlock::discovery;
 use agy_unlock::engine::{self, ApplyOptions, PatchState};
 use agy_unlock::error::{Result, UnlockError};
 use agy_unlock::i18n::{self, is_zh, t};
 use agy_unlock::journal;
-use agy_unlock::plugin::{self, GuardMode};
+use agy_unlock::plugin::{self, GuardMode, ToastPolicy};
 use agy_unlock::relaunch::{self, RelaunchOptions};
 use agy_unlock::rules::{self, Preset};
 use agy_unlock::service;
 use agy_unlock::shim;
+use agy_unlock::sidecar;
 use agy_unlock::watch::{self, WatchConfig};
 use agy_unlock::wizard;
 use clap::{CommandFactory, Parser};
@@ -106,11 +108,13 @@ fn dispatch(cli: Cli) -> Result<()> {
             }
             let pstat = plugin::status().ok();
             let sstat = shim::status(None).ok();
+            let cdp_stat = cdp::shortcut_status();
             if json {
                 print_json(&serde_json::json!({
                     "ok": true,
                     "targets": rows,
                     "plugin": pstat,
+                    "cdp": cdp_stat,
                     "shim": sstat,
                 }))?;
             } else if !verbose {
@@ -148,30 +152,33 @@ fn dispatch(cli: Cli) -> Result<()> {
                 }
                 let p_on = pstat.as_ref().map_or(false, |s| s.installed && s.enabled_in_config);
                 let s_on = sstat.as_ref().map_or(false, |s| s.installed);
+                let cdp_on = cdp_stat.active_port.is_some();
                 let any_upgrade = rows.iter().any(|r| r.patch_upgrade_available);
                 println!();
                 if is_zh() {
                     println!(
-                        "重启自检插件：{}  ·  CLI 自动续补：{}",
+                        "应用内侧栏插件：{}  ·  浮层(CDP)：{}  ·  CLI 续补：{}",
                         if p_on { "已开启".green() } else { "未开启".dimmed() },
+                        if cdp_on { "已连接".green() } else { "仅侧栏模式".dimmed() },
                         if s_on { "已开启".green() } else { "未开启".dimmed() }
                     );
                     if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) || any_upgrade {
                         println!("{} 运行 {}（自动关 IDE 更新补丁并重开）", "下一步：".bold(), "agy-unlock relaunch".cyan());
                     } else if !p_on {
-                        println!("{} 运行 {} 开启「更新重启自动检测 + 生效轻提示」", "建议：".bold(), "agy-unlock plugin install".cyan());
+                        println!("{} 运行 {} 开启原生右侧面板与更新自动续补（零系统弹窗）", "建议：".bold(), "agy-unlock plugin install".cyan());
                     }
                     println!("{}", "提示：加 -v 查看路径、SHA-256 与进程详情；无参数运行进入引导菜单。".dimmed());
                 } else {
                     println!(
-                        "Restart plugin: {}  ·  CLI shim: {}",
+                        "In-app plugin: {}  ·  Overlay (CDP): {}  ·  CLI shim: {}",
                         if p_on { "enabled".green() } else { "off".dimmed() },
+                        if cdp_on { "connected".green() } else { "panel only".dimmed() },
                         if s_on { "enabled".green() } else { "off".dimmed() }
                     );
                     if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) || any_upgrade {
                         println!("{} run {} to close, update patch, and reopen Antigravity", "Next:".bold(), "agy-unlock relaunch".cyan());
                     } else if !p_on {
-                        println!("{} run {} for Update & Restart guard + silent toast", "Tip:".bold(), "agy-unlock plugin install".cyan());
+                        println!("{} run {} for native in-app side panel & auto-heal (zero OS popups)", "Tip:".bold(), "agy-unlock plugin install".cyan());
                     }
                     println!("{}", "Add -v for paths, SHA-256, and PIDs. Run with no args for the menu.".dimmed());
                 }
@@ -434,6 +441,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             cdp,
             app_args,
             force,
+            restore,
             no_start,
             quiet,
             worker,
@@ -450,6 +458,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 no_start,
                 quiet,
                 force,
+                restore,
             })?;
             if json {
                 print_json(&serde_json::json!({ "ok": true, "relaunch": out }))?;
@@ -458,10 +467,17 @@ fn dispatch(cli: Cli) -> Result<()> {
                     println!(
                         "{} {}",
                         "✓".green().bold(),
-                        t(
-                            "已转入后台执行：Antigravity 将自动关闭、补丁并重新打开（约 3 秒）。",
-                            "Running in background: Antigravity will restart with patches in ~3s."
-                        )
+                        if restore {
+                            t(
+                                "已转入后台执行：Antigravity 将关闭、还原原版并重新打开（约 3 秒）。",
+                                "Running in background: Antigravity will restore to stock and reopen (~3s).",
+                            )
+                        } else {
+                            t(
+                                "已转入后台执行：Antigravity 将自动关闭、补丁并重新打开（约 3 秒）。",
+                                "Running in background: Antigravity will restart with patches in ~3s.",
+                            )
+                        }
                     );
                 } else {
                     let reopened = if out.relaunched_app.is_some() {
@@ -470,15 +486,17 @@ fn dispatch(cli: Cli) -> Result<()> {
                         ""
                     };
                     if is_zh() {
+                        let verb = if out.restored { "还原" } else { "更新" };
                         println!(
-                            "{} 完成（更新 {} 项，无需改动 {} 项）{reopened}。",
+                            "{} 完成（{verb} {} 项，无需改动 {} 项）{reopened}。",
                             "✓".green().bold(),
                             out.patched_count,
                             out.skipped_count
                         );
                     } else {
+                        let verb = if out.restored { "restored" } else { "patched" };
                         println!(
-                            "{} Done ({} patched, {} unchanged){reopened}.",
+                            "{} Done ({} {verb}, {} unchanged){reopened}.",
                             "✓".green().bold(),
                             out.patched_count,
                             out.skipped_count
@@ -534,75 +552,163 @@ fn dispatch(cli: Cli) -> Result<()> {
             }
         }
 
-        Commands::Plugin { action } => match action {
-            PluginAction::NotifyTest => {
-                let ok = plugin::send_test_toast();
-                if json {
-                    print_json(&serde_json::json!({ "ok": ok }))?;
-                } else if ok {
-                    println!("{} {}", "✓".green().bold(), t("已发送静音系统轻提示。", "Sent silent desktop toast."));
+        Commands::Plugin { action } => {
+            let st = match action {
+                PluginAction::Install {
+                    auto,
+                    toast,
+                    no_badge,
+                    cdp: cdp_flag,
+                    no_cdp,
+                } => {
+                    let mode = if auto { GuardMode::Auto } else { GuardMode::Prompt };
+                    let cdp_opt = if cdp_flag {
+                        Some(true)
+                    } else if no_cdp {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    plugin::install(mode, toast.into(), !no_badge, cdp_opt)?
+                }
+                PluginAction::Uninstall => plugin::uninstall()?,
+                PluginAction::Status => plugin::status()?,
+            };
+            let cdp_stat = cdp::shortcut_status();
+            if json {
+                print_json(&serde_json::json!({
+                    "ok": true,
+                    "plugin": st,
+                    "cdp": cdp_stat,
+                }))?;
+            } else if st.installed && st.enabled_in_config {
+                let m = if st.mode == GuardMode::Auto {
+                    t("全自动", "auto")
                 } else {
-                    println!("{} {}", "!".yellow().bold(), t("当前无图形桌面环境，未能显示系统通知。", "Could not dispatch desktop toast (headless session?)."));
+                    t("应用内提醒", "in-app prompt")
+                };
+                let tp = match st.toast_policy {
+                    ToastPolicy::OnChange => t("首次/变更时轻提示", "on-change"),
+                    ToastPolicy::Always => t("每次启动轻提示", "always"),
+                    ToastPolicy::Off => t("关闭轻提示", "off"),
+                };
+                let badge = if st.footer_badge {
+                    t("开", "on")
+                } else {
+                    t("关", "off")
+                };
+                let cdp_lbl = if let Some(p) = cdp_stat.active_port {
+                    format!("{} (127.0.0.1:{p})", t("已连接", "connected"))
+                } else {
+                    t("仅侧栏模式", "panel only").to_string()
+                };
+                if is_zh() {
+                    println!(
+                        "{} 应用内侧栏插件已开启（模式：{m} · 浮层提示：{tp} · 底栏胶囊：{badge}）",
+                        "✓".green().bold()
+                    );
+                    println!("  全部 UI 原生嵌入 Antigravity 右侧辅助栏（零 Windows 弹窗、零系统托盘气泡）。");
+                    println!("  CDP 浮层状态：{cdp_lbl}");
+                    if st.preserve_cdp {
+                        println!("  {}", "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）。".dimmed());
+                    } else if cdp_stat.active_port.is_none() {
+                        println!(
+                            "  {}",
+                            "如需底栏 734K 迷你胶囊与右下角淡出提示：agy-unlock cdp enable".dimmed()
+                        );
+                    }
+                    println!("  {}", "卸载：agy-unlock plugin uninstall".dimmed());
+                } else {
+                    println!(
+                        "{} In-app side panel plugin enabled (mode: {m} · toast: {tp} · pill: {badge}).",
+                        "✓".green().bold()
+                    );
+                    println!("  Renders natively inside Antigravity's right auxiliary pane (zero OS popups).");
+                    println!("  CDP overlay: {cdp_lbl}");
+                    if cdp_stat.active_port.is_none() && !st.preserve_cdp {
+                        println!(
+                            "  {}",
+                            "Optional toast & footer pill: run `agy-unlock cdp enable`".dimmed()
+                        );
+                    }
+                    println!("  {}", "Remove: agy-unlock plugin uninstall".dimmed());
+                }
+                if verbose {
+                    println!("  dir: {}", st.plugin_dir);
+                }
+            } else {
+                println!(
+                    "{} {}",
+                    "·".dimmed(),
+                    t(
+                        "应用内侧栏插件未安装（开启：agy-unlock plugin install）",
+                        "In-app side panel plugin not installed (enable: agy-unlock plugin install)"
+                    )
+                );
+            }
+        }
+
+        Commands::Cdp { action } => match action {
+            CdpAction::Enable => {
+                let updated = cdp::configure_shortcuts(true)?;
+                let mut st = journal::load_state()?;
+                st.preserve_cdp = true;
+                journal::save_state(&st)?;
+                if json {
+                    print_json(&serde_json::json!({
+                        "ok": true,
+                        "enabled": true,
+                        "shortcuts": updated,
+                    }))?;
+                } else if is_zh() {
+                    println!("{} 已为 Antigravity 快捷方式开启本机 CDP（更新 {updated} 个快捷方式）。", "✓".green().bold());
+                    println!("  仅监听 127.0.0.1 随机端口，重启 Antigravity 后启用窗口内轻提示与底栏 734K 胶囊。");
+                    println!("  {}", "随时关闭：agy-unlock cdp disable  ·  立即重启：agy-unlock relaunch".dimmed());
+                } else {
+                    println!("{} Loopback CDP enabled on Antigravity shortcuts ({updated} updated).", "✓".green().bold());
+                    println!("  Bound strictly to 127.0.0.1 ephemeral port. Reopen Antigravity to activate overlays.");
+                    println!("  {}", "Revert: agy-unlock cdp disable  ·  Restart now: agy-unlock relaunch".dimmed());
                 }
             }
-            other => {
-                let st = match other {
-                    PluginAction::Install {
-                        auto,
-                        notify,
-                        cdp,
-                        no_cdp,
-                        include_stock,
-                    } => {
-                        let mode = if auto { GuardMode::Auto } else { GuardMode::Prompt };
-                        let cdp_opt = if cdp {
-                            Some(true)
-                        } else if no_cdp {
-                            Some(false)
-                        } else {
-                            None
-                        };
-                        plugin::install(mode, notify.into(), cdp_opt, include_stock)?
-                    }
-                    PluginAction::Uninstall => plugin::uninstall()?,
-                    PluginAction::Status => plugin::status()?,
-                    PluginAction::NotifyTest => unreachable!(),
-                };
+            CdpAction::Disable => {
+                let updated = cdp::configure_shortcuts(false)?;
+                cdp::cleanup_overlay();
+                let mut st = journal::load_state()?;
+                st.preserve_cdp = false;
+                journal::save_state(&st)?;
                 if json {
-                    print_json(&serde_json::json!({ "ok": true, "plugin": st }))?;
-                } else if st.installed && st.enabled_in_config {
-                    let m = if st.mode == GuardMode::Auto {
-                        t("全自动", "auto")
-                    } else {
-                        t("弹窗确认", "prompt")
-                    };
-                    let np = match st.notify_policy {
-                        agy_unlock::notify::NotifyPolicy::OnChange => t("首次/变更时轻提示", "on-change"),
-                        agy_unlock::notify::NotifyPolicy::Always => t("每次启动轻提示", "always"),
-                        agy_unlock::notify::NotifyPolicy::Off => t("关闭轻提示", "off"),
-                    };
-                    if is_zh() {
-                        println!("{} 重启自检插件已开启（模式：{m} · 通知：{np}）", "✓".green().bold());
-                        println!("  首次解锁或更新重启后，桌面右下角会弹出静音轻提示确认生效上限（0 常驻内存）。");
-                        if st.preserve_cdp {
-                            println!("  {}", "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）。".dimmed());
+                    print_json(&serde_json::json!({
+                        "ok": true,
+                        "enabled": false,
+                        "shortcuts": updated,
+                    }))?;
+                } else if is_zh() {
+                    println!("{} 已移除快捷方式 CDP 启动参数（更新 {updated} 个快捷方式），原生右侧面板仍可正常使用。", "✓".green().bold());
+                } else {
+                    println!("{} Removed CDP flags from shortcuts ({updated} updated). Native side panel remains active.", "✓".green().bold());
+                }
+            }
+            CdpAction::Status => {
+                let cst = cdp::shortcut_status();
+                if json {
+                    print_json(&serde_json::json!({ "ok": true, "cdp": cst }))?;
+                } else if let Some(p) = cst.active_port {
+                    println!(
+                        "{} {}",
+                        "✓".green().bold(),
+                        if is_zh() {
+                            format!("CDP 已连接（127.0.0.1:{p}）— 窗口内轻提示与底栏胶囊可用")
+                        } else {
+                            format!("CDP connected (127.0.0.1:{p}) — in-app toast & footer pill ready")
                         }
-                        println!("  {}", "试弹通知：agy-unlock plugin notify-test  ·  卸载：agy-unlock plugin uninstall".dimmed());
-                    } else {
-                        println!("{} Startup guard plugin enabled (mode: {m} · toast: {np}).", "✓".green().bold());
-                        println!("  Shows a silent OS toast confirming active limits on new/updated builds (zero idle RAM).");
-                        println!("  {}", "Preview: agy-unlock plugin notify-test  ·  Remove: agy-unlock plugin uninstall".dimmed());
-                    }
-                    if verbose {
-                        println!("  dir: {}", st.plugin_dir);
-                    }
+                    );
                 } else {
                     println!(
                         "{} {}",
                         "·".dimmed(),
                         t(
-                            "重启自检插件未安装（开启：agy-unlock plugin install）",
-                            "Startup guard plugin not installed (enable: agy-unlock plugin install)"
+                            "仅侧栏模式（未检测到 DevToolsActivePort；原生右侧面板仍可用，运行 agy-unlock cdp enable 可选开启浮层）",
+                            "Panel-only mode (no DevToolsActivePort; native panel works, run `agy-unlock cdp enable` for overlays)"
                         )
                     );
                 }
@@ -644,16 +750,8 @@ fn dispatch(cli: Cli) -> Result<()> {
             }
         }
 
-        Commands::OnStartup {
-            include_stock,
-            no_ui,
-        } => {
-            let res = plugin::run_on_startup(include_stock, no_ui)?;
-            if json {
-                print_json(&serde_json::json!({ "ok": true, "startup": res }))?;
-            } else {
-                println!("[agy-unlock] {} — {}", res.action, res.detail);
-            }
+        Commands::Sidecar { preview_port } => {
+            sidecar::run_sidecar(preview_port)?;
         }
 
         Commands::Inspect {

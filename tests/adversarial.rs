@@ -894,10 +894,11 @@ fn legacy_v010_journal_without_tool_version_hot_upgrades_to_v011() {
         let jpath = journal::journal_path_for(&bin_path).unwrap();
         let mut raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&jpath).unwrap()).unwrap();
         raw.as_object_mut().unwrap().remove("tool_version");
+        raw.as_object_mut().unwrap().remove("rules_rev");
         raw["profile"].as_object_mut().unwrap().remove("skip_remote_budget_override");
         fs::write(&jpath, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
 
-        // Running v0.1.1 with default `extended` MUST NOT stop at `up-to-date`; it must rebase and add the 2 jle->jmp hunks!
+        // Running v0.3.0 with default `extended` MUST NOT stop at `up-to-date`; it must rebase and add the 2 jle->jmp hunks!
         let o_new = engine::apply_patch(
             &bin_path,
             &Preset::Extended.to_profile(),
@@ -909,6 +910,14 @@ fn legacy_v010_journal_without_tool_version_hot_upgrades_to_v011() {
         assert!(o_new.rebased_from_journal);
         assert_eq!(o_new.hunk_count, 10);
         assert_eq!(o_new.original_sha256, orig_sha);
+
+        // A v0.2.1 journal with identical binary rules MUST NOT emit a false rule-upgrade alert!
+        let mut raw21: serde_json::Value = serde_json::from_str(&fs::read_to_string(&jpath).unwrap()).unwrap();
+        raw21["tool_version"] = serde_json::json!("0.2.1");
+        raw21.as_object_mut().unwrap().remove("rules_rev");
+        fs::write(&jpath, serde_json::to_string_pretty(&raw21).unwrap()).unwrap();
+        let st21 = engine::inspect_status(&bin_path, "server", "ide", None).unwrap();
+        assert!(!st21.patch_upgrade_available, "v0.2.1 journal must not falsely request rule upgrade");
 
         // Restoring recovers exact original pre-v0.1.0 bytes!
         let rest = engine::restore_binary(&bin_path, false, false, false).unwrap();
@@ -966,20 +975,36 @@ fn plugin_install_merges_config_json_nondestructively_and_uninstall_cleans_up() 
 
         let st = agy_unlock::plugin::install(
             agy_unlock::plugin::GuardMode::Auto,
-            agy_unlock::notify::NotifyPolicy::OnChange,
+            agy_unlock::plugin::ToastPolicy::OnChange,
+            true,
             Some(true),
-            false,
         )
         .unwrap();
         assert!(st.installed);
         assert!(st.enabled_in_config);
         assert_eq!(st.mode, agy_unlock::plugin::GuardMode::Auto);
-        assert_eq!(st.notify_policy, agy_unlock::notify::NotifyPolicy::OnChange);
+        assert_eq!(st.toast_policy, agy_unlock::plugin::ToastPolicy::OnChange);
+        assert!(st.footer_badge);
         assert!(st.preserve_cdp);
-        assert!(cfg_dir.join("plugins/agy-unlock/plugin.json").is_file());
-        assert!(cfg_dir
-            .join("plugins/agy-unlock/sidecars/agy_unlock/sidecar.json")
-            .is_file());
+        assert!(cfg_dir.join("plugins/agy-unlock/logo.svg").is_file());
+        let pjson: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(cfg_dir.join("plugins/agy-unlock/plugin.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(pjson["logo"], "logo.svg");
+        let sjson: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(
+                cfg_dir.join("plugins/agy-unlock/sidecars/agy_unlock/sidecar.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(sjson["has_web_ui"], true);
+        assert_eq!(sjson["args"], serde_json::json!(["sidecar"]));
+        assert_eq!(
+            sjson["ui_config"]["views"][0]["entrypoint"],
+            "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
+        );
 
         // Existing user keys in config.json must stay completely intact!
         let parsed: serde_json::Value =
@@ -1047,23 +1072,39 @@ fn i18n_profile_formatting_is_concise() {
 }
 
 #[test]
-fn notify_policy_deduplicates_on_change_and_utf16_truncation_never_splits_surrogate() {
-    use agy_unlock::notify::NotifyPolicy;
-    use agy_unlock::plugin::should_notify_active;
+fn toast_policy_deduplicates_on_change_and_migrates_legacy_state_json() {
+    use agy_unlock::plugin::ToastPolicy;
+    use agy_unlock::sidecar::should_show_toast;
 
-    assert!(should_notify_active(NotifyPolicy::OnChange, None, "sha_a"));
-    assert!(!should_notify_active(NotifyPolicy::OnChange, Some("sha_a"), "sha_a"));
-    assert!(should_notify_active(NotifyPolicy::OnChange, Some("sha_a"), "sha_b"));
-    assert!(should_notify_active(NotifyPolicy::Always, Some("sha_a"), "sha_a"));
-    assert!(!should_notify_active(NotifyPolicy::Off, None, "sha_a"));
+    assert!(should_show_toast(ToastPolicy::OnChange, None, "sha_a"));
+    assert!(!should_show_toast(ToastPolicy::OnChange, Some("sha_a"), "sha_a"));
+    assert!(should_show_toast(ToastPolicy::OnChange, Some("sha_a"), "sha_b"));
+    assert!(should_show_toast(ToastPolicy::Always, Some("sha_a"), "sha_a"));
+    assert!(!should_show_toast(ToastPolicy::Off, None, "sha_a"));
 
-    #[cfg(windows)]
-    {
-        // Buffer fits only 2 UTF-16 units + NUL; a BMP char + 2-unit emoji must NOT leave a lone high surrogate!
-        let mut buf = [0xFFFFu16; 3];
-        agy_unlock::notify::copy_utf16_z(&mut buf, "A🚀B");
-        assert_eq!(buf[0], b'A' as u16);
-        assert_eq!(buf[1], 0);
-        assert_eq!(buf[2], 0);
-    }
+    // v0.2.1 state.json used `notify_policy` and lacked `footer_badge`; must migrate seamlessly.
+    let legacy = r#"{"schema_version":1,"guard_mode":"prompt","notify_policy":"always"}"#;
+    let parsed: journal::AppState = serde_json::from_str(legacy).unwrap();
+    assert_eq!(parsed.toast_policy, ToastPolicy::Always);
+    assert!(parsed.footer_badge, "footer_badge must default to true");
+
+    // Default AppState also defaults footer_badge to true.
+    assert!(journal::AppState::default().footer_badge);
+
+    // short_nonce returns deterministic 8-char lowercase SHA-256 prefix without panicking on short strings.
+    let n1 = agy_unlock::cdp::short_nonce("abcdef1234567890");
+    let n2 = agy_unlock::cdp::short_nonce("abcdef1234567890");
+    let n3 = agy_unlock::cdp::short_nonce("abc");
+    assert_eq!(n1, n2);
+    assert_eq!(n1.len(), 8);
+    assert!(n1.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    assert_eq!(n3.len(), 8);
+    assert_ne!(n1, n3);
+}
+
+#[test]
+fn file_locked_error_preserves_exit_code_3_not_validation_2() {
+    let err = agy_unlock::error::UnlockError::FileLocked("language_server.exe (os error 5)".into());
+    assert_eq!(err.exit_code(), 3);
+    assert_ne!(err.exit_code(), 2);
 }

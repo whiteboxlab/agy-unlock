@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 340" width="1280" height="340" role="img" aria-labelledby="bd-title bd-desc">
+  <title id="bd-title">agy-unlock</title>
+  <desc id="bd-desc">Context window and rules budget tuner for Antigravity Desktop and agy CLI</desc>
+  <defs>
+    <linearGradient id="bg-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09090B"/>
+      <stop offset="55%" stop-color="#0D1014"/>
+      <stop offset="100%" stop-color="#0A1512"/>
+    </linearGradient>
+    <radialGradient id="glow-emerald" cx="82%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16"/>
+      <stop offset="60%" stop-color="#10B981" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid-dark" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.032" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="bar-em" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="340" rx="16" fill="url(#bg-dark)"/>
+  <rect width="1280" height="340" rx="16" fill="url(#grid-dark)"/>
+  <rect width="1280" height="340" rx="16" fill="url(#glow-emerald)"/>
+  <rect x="0.75" y="0.75" width="1278.5" height="338.5" rx="15.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
+
+  <!-- Left brand & copy -->
+  <g transform="translate(72, 66)">
+    <!-- Emblem tile -->
+    <rect x="0" y="0" width="52" height="52" rx="13" fill="#13161B" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.2"/>
+    <path d="M17.5 32.5 L26 15.5 L34.5 32.5" fill="none" stroke="#F8FAFC" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20.6 27.1 H31.4" fill="none" stroke="#F8FAFC" stroke-width="2.7" stroke-linecap="round"/>
+    <path d="M15.8 38.2 H36.2" fill="none" stroke="#10B981" stroke-width="3.4" stroke-linecap="round"/>
+
+    <!-- Version badge -->
+    <rect x="68" y="13" width="66" height="26" rx="13" fill="#10B981" fill-opacity="0.14" stroke="#10B981" stroke-opacity="0.38" stroke-width="1"/>
+    <text x="101" y="30" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#34D399">v0.3.0</text>
+
+    <rect x="144" y="13" width="122" height="26" rx="13" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
+    <text x="205" y="30" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#CBD5E1">Rust 2.33 MB</text>
+
+    <!-- Main wordmark -->
+    <text x="0" y="114" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="58" font-weight="700" letter-spacing="-1.6" fill="#F8FAFC">agy-unlock</text>
+
+    <!-- Bilingual tagline -->
+    <text x="2" y="152" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="18.5" font-weight="500" fill="#CBD5E1">Antigravity 桌面端与 agy CLI 上下文及规则预算调优器</text>
+    <text x="2" y="178" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="400" fill="#8A94A6">Context window &amp; rules budget tuner with native in-app side panel and bit-exact restore</text>
+
+    <!-- Compact spec chips -->
+    <g transform="translate(0, 200)">
+      <rect x="0" y="0" width="126" height="28" rx="7" fill="#14181E" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+      <text x="63" y="18.5" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#E2E8F0">Desktop + CLI</text>
+
+      <rect x="136" y="0" width="122" height="28" rx="7" fill="#14181E" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+      <text x="197" y="18.5" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#E2E8F0">x86-64 / ARM64</text>
+
+      <rect x="268" y="0" width="126" height="28" rx="7" fill="#14181E" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1"/>
+      <text x="331" y="18.5" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#E2E8F0">~4 KB 回滚日志</text>
+
+      <rect x="404" y="0" width="132" height="28" rx="7" fill="#10B981" fill-opacity="0.12" stroke="#10B981" stroke-opacity="0.32" stroke-width="1"/>
+      <circle cx="420" cy="14" r="3.5" fill="#10B981"/>
+      <text x="476" y="18.5" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#34D399">应用内原生面板</text>
+    </g>
+  </g>
+
+  <!-- Right precision telemetry card -->
+  <g transform="translate(768, 52)">
+    <rect x="0" y="0" width="440" height="236" rx="14" fill="#111317" stroke="#FFFFFF" stroke-opacity="0.11" stroke-width="1.2"/>
+    <rect x="0" y="0" width="440" height="38" rx="14" fill="#171A20"/>
+    <rect x="0" y="24" width="440" height="14" fill="#171A20"/>
+    <line x1="0" y1="38" x2="440" y2="38" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+
+    <circle cx="22" cy="19" r="4" fill="#10B981"/>
+    <text x="34" y="23.5" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12.5" font-weight="600" fill="#E2E8F0">preset: extended</text>
+    <text x="418" y="23.5" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11.5" fill="#8A94A6">10 hunks / 34 B</text>
+
+    <!-- Meter 1: Context -->
+    <g transform="translate(24, 62)">
+      <text x="0" y="0" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12.5" font-weight="500" fill="#CBD5E1">上下文自动压缩上限</text>
+      <text x="392" y="0" text-anchor="end" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">734K <tspan font-size="11.5" font-weight="400" fill="#64748B">← 256K</tspan></text>
+      <rect x="0" y="10" width="392" height="10" rx="5" fill="#1F242D"/>
+      <rect x="0" y="10" width="288" height="10" rx="5" fill="url(#bar-em)"/>
+      <path d="M 5 10 H 100 V 20 H 5 A 5 5 0 0 1 5 10 Z" fill="#3B424E"/>
+      <line x1="100" y1="9" x2="100" y2="21" stroke="#111317" stroke-width="2"/>
+    </g>
+
+    <!-- Meter 2: Per-file rule -->
+    <g transform="translate(24, 114)">
+      <text x="0" y="0" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12.5" font-weight="500" fill="#CBD5E1">单规则文件体积上限</text>
+      <text x="392" y="0" text-anchor="end" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">1 MiB <tspan font-size="11.5" font-weight="400" fill="#64748B">← 24 KB</tspan></text>
+      <rect x="0" y="10" width="392" height="10" rx="5" fill="#1F242D"/>
+      <rect x="0" y="10" width="246" height="10" rx="5" fill="url(#bar-em)"/>
+      <path d="M 5 10 H 14 V 20 H 5 A 5 5 0 0 1 5 10 Z" fill="#3B424E"/>
+      <line x1="14" y1="9" x2="14" y2="21" stroke="#111317" stroke-width="2"/>
+    </g>
+
+    <!-- Meter 3: Rules budget -->
+    <g transform="translate(24, 166)">
+      <text x="0" y="0" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12.5" font-weight="500" fill="#CBD5E1">规则总 Token 预算</text>
+      <text x="392" y="0" text-anchor="end" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">128K <tspan font-size="11.5" font-weight="400" fill="#64748B">← 20K</tspan></text>
+      <rect x="0" y="10" width="392" height="10" rx="5" fill="#1F242D"/>
+      <rect x="0" y="10" width="268" height="10" rx="5" fill="url(#bar-em)"/>
+      <path d="M 5 10 H 42 V 20 H 5 A 5 5 0 0 1 5 10 Z" fill="#3B424E"/>
+      <line x1="42" y1="9" x2="42" y2="21" stroke="#111317" stroke-width="2"/>
+    </g>
+
+    <!-- Footer status bar -->
+    <line x1="24" y1="201" x2="416" y2="201" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1"/>
+    <text x="24" y="222" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#34D399">SHA-256 restore: Valid</text>
+    <text x="416" y="222" text-anchor="end" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11" fill="#8A94A6">jle → jmp 跳过远端覆写</text>
+  </g>
+</svg>

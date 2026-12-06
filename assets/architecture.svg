@@ -1,0 +1,371 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-labelledby="fig-title fig-desc">
+  <title id="fig-title">agy-unlock 架构与无损自愈链路</title>
+  <desc id="fig-desc">Layered architecture of agy-unlock showing binary target discovery, Go gopclntab symbol resolution, dual-architecture disassembly, atomic swap, lossless Undo Journal restore loop, and zero-popup native in-app sidecar auto-heal.</desc>
+  <defs>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#52657D"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#1E5AA8"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#177A5A"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#C27018"/>
+    </marker>
+  </defs>
+
+  <!-- Explicit pure white canvas -->
+  <rect x="0" y="0" width="1600" height="900" fill="#FFFFFF"/>
+
+  <!-- Header -->
+  <text x="56" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="25" font-weight="700" fill="#0F172A">agy-unlock 架构与无损自愈链路</text>
+  <text x="56" y="72" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="13" font-weight="400" fill="#475569">单文件 Rust 二进制阈值调优器与 Antigravity 原生侧栏更新自愈</text>
+
+  <!-- Top-right compact legend -->
+  <g transform="translate(1076, 30)">
+    <rect x="0" y="0" width="468" height="34" rx="8" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+    <line x1="18" y1="17" x2="46" y2="17" stroke="#1E5AA8" stroke-width="2" marker-end="url(#arr-blue)"/>
+    <text x="54" y="21.5" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#1E293B">主补丁管线</text>
+
+    <line x1="150" y1="17" x2="178" y2="17" stroke="#177A5A" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-green)"/>
+    <text x="186" y="21.5" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#0F543D">日志回滚与热切</text>
+
+    <line x1="312" y1="17" x2="340" y2="17" stroke="#C27018" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+    <text x="348" y="21.5" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#874A0B">更新检测与续补</text>
+  </g>
+
+  <!-- ==================== OUTER ZONES ==================== -->
+
+  <!-- Zone 1: Top Plane (Neutral Slate) -->
+  <rect x="56" y="96" width="1488" height="140" rx="12" fill="#F5F7FA" stroke="#52657D" stroke-width="1.6"/>
+  <text x="76" y="124" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="16" font-weight="700" fill="#0F172A">输入目标与规则配置</text>
+
+  <!-- Zone 2: Middle Hero Plane (Sapphire Blue) -->
+  <rect x="56" y="284" width="1488" height="296" rx="12" fill="#F0F6FE" stroke="#1E5AA8" stroke-width="1.8"/>
+  <text x="76" y="314" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="16.5" font-weight="700" fill="#0F172A">Rust 静态补丁引擎</text>
+  <rect x="1152" y="296" width="148" height="24" rx="6" fill="#D8E8FC"/>
+  <text x="1226" y="312" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#153E75">2.33 MB 零依赖</text>
+  <rect x="1312" y="296" width="160" height="24" rx="6" fill="#1E5AA8"/>
+  <text x="1392" y="312" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#FFFFFF">严格全有或全无写入</text>
+  <rect x="1484" y="292" width="36" height="32" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1"/>
+  <image x="1490" y="296" width="24" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48cGF0aCBkPSJNNjIuOTYuMjQyYy0uMjMyLjEzNS0xLjIwMyAxLjUyOC0yLjE2IDMuMDk3LTIuNCAzLjk0LTIuNDI2IDMuOTQyLTUuNjUuNTUtMi4wOTgtMi4yMDgtMi42MDUtMi42MTItMy4yOC0yLjYwNy0uNDQuMDAyLS45OTUuMTUyLTEuMjM1LjMzMi0uMjQuMTgtLjkxNiAxLjYxMi0xLjUwNCAzLjE4My0xLjM0NiAzLjYtMS40MSAzLjcxNS0yLjE1NiAzLjg2LS40Ni4wODYtMS4zNDMtLjQwNy0zLjQ2My0xLjkyOS0xLjU2NS0xLjEyNS0zLjEtMi4wNDUtMy40MTEtMi4wNDUtMS4yOTEgMC0xLjY1NS43MDYtMi4yNyA0LjQtLjc4IDQuNjk3LS43NTQgNC42ODEtNC45ODggMi43NTgtMS43MS0uNzc2LTMuMzMtMS40MS0zLjYwMy0xLjQxLS4yNzQgMC0uNzkyLjI5My0xLjE1LjY1Mi0uNjUyLjY1Mi0uNjUzLjY1NS0uNDc1IDQuMjQ2bC4xNzggMy41OTUtLjY4LjM2NGMtLjYwMi4zMjItMS4wMTcuMjgzLTMuNjg0LS4zNDgtMy40OC0uODIyLTQuMjE2LS44LTQuOTIuMTVsLS41MTYuNjkzLjY5MiAyLjk2NGMuMzggMS42My43NDUgMy4yLjgxNCAzLjQ4Ny4wNjcuMjg3LS4wNS43NDYtLjI2IDEuMDItLjM0OC40NDgtLjcxNy40OS0zLjk0LjQ0LTUuNDUyLS4wODYtNS43NjEuMzgyLTMuNTEgNS4zLjcxOCAxLjU2IDEuMzA1IDIuOTggMS4zMDUgMy4xNSAwIC44OTgtLjcxNyAxLjIyNC0zLjc5NCAxLjcyNy0xLjcyMi4yOC0zLjIxOC41MS0zLjMyNi41MS0uMTA3IDAtLjQzLjIzNS0uNzE3LjUyMi0uOTM3LjkzNi0uNjcxIDEuODE2IDEuNDUzIDQuODE0IDIuNjQ2IDMuNzM1IDIuNjQyIDMuNzUtMS43MyA1LjQyMS00Ljk3MSAxLjkwMi01LjA3MiAyLjM3LTEuMjg3IDUuOTYgMy41MjUgMy4zNDQgMy41MyAzLjI5NS0uNDYxIDUuODA0Qy4yMDggNjIuOC4xNjIgNjIuODQ2LjA4NSA2My44NzZjLS4wOTMgMS4yNTMtLjA3MSAxLjI3NSAzLjUzOCAzLjQ4IDMuNTcgMi4xOCAzLjU3IDIuMjQ2LjA2NyA1LjU2Qy0uMDc4IDc2LjQ4LjAzOCA3NyA1LjAxMyA3OC44NzdjNC4zNDcgMS42NCA0LjM1MyAxLjY2IDEuNzAyIDUuMzk0LTEuNTAyIDIuMTE3LTEuOTgxIDMtMS45ODEgMy42NTMgMCAxLjIyMy42MzcgMS41MzUgNC40NCAyLjE3NCAzLjIwNi41NCAzLjkyLjg1NyAzLjkyIDEuNzQxIDAgLjE4Mi0uNTg4IDEuNjEyLTEuMzA3IDMuMTc3LTIuMjM2IDQuODctMS45ODEgNS4yNzUgMy4zMSA1LjI3NSA0LjkzIDAgNC43OTktLjE1IDMuNzM3IDQuMjk0LS44IDMuMzUtLjgxMyAzLjk5Mi0uMDg4IDQuNzE1LjU1NC41NTYgMS42LjQ5NCA0Ljg3LS4yODkgMi40OTktLjU5NiAyLjkzNy0uNjM3IDMuNTE2LS4zMjhsLjY2LjM1NC0uMTc3IDMuNTk0Yy0uMTc4IDMuNTkzLS4xNzcgMy41OTUuNDc1IDQuMjQ4LjM1OC4zNi44ODQuNjUyIDEuMTY1LjY1Mi4yODIgMCAxLjkwMy0uNjMgMy42MDQtMS40MDQgNC4yMi0xLjkxNiA0LjE5NC0xLjkzMiA0Ljk3MyAyLjc1LjYxNyAzLjcxMS45NzcgNC40IDIuMjk0IDQuNC4zMjcgMCAxLjgzLS44OCAzLjM0LTEuOTU4IDIuNjU0LTEuODkzIDMuMzQyLTIuMTkgNC4wNDktMS43NC4xODIuMTE1Ljg5IDEuNjcgMS41NzIgMy40NTUgMS4wMDMgMi42MjUgMS4zNyAzLjMxIDEuOTI5IDMuNTc2IDEuMDYyLjUxIDEuNzIuMSA0LjIxOC0yLjYyIDMuMDE2LTMuMjg2IDMuMTQtMy4yNyA1LjYwMi43MiAyLjcyIDQuNDA2IDMuNDI0IDQuMzk2IDYuMjEyLS4wODkgMi40MDItMy44NjQgMi4zNzQtMy44NjIgNS42MjEtLjQ3IDIuMTU3IDIuMjUgMi42MTYgMi42MSAzLjM0MyAyLjYxLjQ2NCAwIDEuMDE5LS4xNzUgMS4yMy0uMzg4LjIxNC0uMjEzLjkyLTEuNzg2IDEuNTY4LTMuNDk2LjY0OS0xLjcxIDEuMzIxLTMuMiAxLjQ5NS0zLjMxLjY4Ny0uNDM2IDEuMzk4LS4xMyA0LjA0OCAxLjc1MiAxLjU2IDEuMTA4IDMuMDI4IDEuOTYgMy4zNzcgMS45NiAxLjI5NiAwIDEuNzY0LS45MiAyLjMwMi00LjUzNS40Ni0zLjA4Mi41NTQtMy4zNzggMS4xNi0zLjY4NS41OTYtLjMwMi45NTQtLjIgMy43NSAxLjA3IDEuNzAxLjc3IDMuMzIzIDEuNDAyIDMuNjA0IDEuNDAyLjI4MiAwIC44MTYtLjMwMiAxLjE4NC0uNjcybC42NzItLjY3LS4xODQtMy40NDhjLS4xNzctMy4yOS0uMTYtMy40NjguMzY0LTMuOTQzLjU0LS40ODguNTk2LS40ODYgMy42MTUuMjA0IDMuNjU2LjgzNSA0LjMzOC44NTcgNS4wMjUuMTcuNjcxLS42Ny42NjQtLjgxOC0uMjU0LTQuNjktMS4wMy00LjM0Ni0xLjE2OC00LjE5IDMuNzgtNC4xOSAzLjM3NCAwIDMuNzUtLjA0OSA0LjE4LS41MjMuNzE4LS43OTMuNTQ3LTEuNzAyLS44OTYtNC43NzktLjcyOS0xLjU1LTEuMzItMi45Ni0xLjMxNS0zLjEzNS4wMjQtLjkxNC43NDMtMS4yMjcgNC4wNjUtMS43NjcgMi4wMzMtLjMyOSAzLjU1My0uNzEgMy44MjktLjk2LjkyMy0uODMzLjU4NC0xLjkxOC0xLjUyMy00Ljg3My0yLjY0Mi0zLjcwMy0yLjYzLTMuNzM4IDEuNTk5LTUuMjk3IDUuMDY0LTEuODY2IDUuMjA5LTIuNDg4IDEuNDE5LTYuMDktMy41MS0zLjMzNS0zLjUxMi0zLjMxNy4zMzMtNS42NzcgNC42NDgtMi44NTMgNC42NTUtMy40OTYuMDgyLTYuMzM1LTMuOTMzLTIuNDQtMy45My0yLjQwNi0uNDA1LTUuNzUzIDMuNzgtMy41OTMgMy42NzgtNC4wNjMtMS4yOTUtNS45NjUtNC4zODgtMS42NzktNC40MDItMS43Mi0xLjczNS01LjM4IDEuNTg4LTIuMTggMS45ODItMi45MDMgMS45ODItMy42NSAwLTEuMzA2LS41ODYtMS41OTgtNC40MzYtMi4yMi0zLjIxNi0uNTItMy45MjQtLjgzNS0zLjkyNC0xLjc1IDAtLjE3NC41ODgtMS41NzQgMS4zMDctMy4xMTMgMS40MDYtMy4wMTMgMS42MDQtNC4yMi44MDgtNC45NC0uNDI4LS4zODctMS0uNDQzLTQuMDY3LS4zOTItMy4yMDguMDU0LTMuNjE4LjAwOC00LjA2My0uNDM5LS40ODYtLjQ4OC0uNDgtLjU1Ny4yNzgtMy43MjUuOTMxLTMuODguOTM1LTMuOTc1LjE3LTQuNjk0LS43NzctLjczLTEuMjYyLS43MTgtNC44MjYuMTIxLTIuNTk3LjYxMi0zLjAyNy42NTMtMy42MTcuMzM3bC0uNjctLjM2LjE4NS0zLjU4Mi4xODYtMy41OC0uNjctLjY3Yy0uMzY5LS4zNy0uODkxLS42Ny0xLjE2My0uNjctLjI3IDAtMS44ODQuNjQtMy41ODMgMS40MjEtMi44MzggMS4zMDYtMy4xNDMgMS4zOTMtMy43NTcgMS4wNzItLjYxMi0uMzItLjcxNC0uNjM3LTEuMjM3LTMuODI5LS42MDMtMy42OTMtLjk3Ny00LjQxMi0yLjI4OC00LjQxMi0uMzExIDAtMS44NTMuOTI1LTMuNDI2IDIuMDU1LTIuNTg0IDEuODU2LTIuOTMgMi4wMzItMy41NzQgMS44MDctLjUzMy0uMTg2LS44NDMtLjU5LTEuMjIxLTEuNTk5LS4yOC0uNzQyLS44MTctMi4xNzItMS4xOTQtMy4xNzctLjc2Mi0yLjAyOC0xLjE4Ny0yLjQ4Mi0yLjMyOC0yLjQ4Mi0uNjM3IDAtMS4yMTMuNDU4LTMuMjggMi42MDQtMy4yNSAzLjM3NS0zLjI2MSAzLjM3NC01LjY1LS41NDVDNjYuMDczIDEuNzggNjUuMDc1LjM4MiA2NC44MS4yNGMtLjU5Ny0uMzItMS4zLS4zMi0xLjg1LjAwMm0yLjk2IDExLjc5OGMyLjgzIDIuMDE0IDEuMzI2IDYuNzUtMi4xNDQgNi43NS0zLjM2OCAwLTUuMDY0LTQuMDU3LTIuNjYtNi4zNiAxLjM1OC0xLjMgMy4zMDQtMS40NTkgNC44MDUtLjM5bS0zLjU1OCAxMi41MDdjMS44NTUuNzA1IDIuNjE2LjI4MiA2Ljg1Mi0zLjhsMy4xODItMy4wNyAxLjM0Ny4xOGM0LjIyNS41NiAxMi42MjcgNC4yNSAxNy40NTUgNy42NjYgNC40MzYgMy4xNCAxMC4zMzIgOS41MzQgMTIuODQ1IDEzLjkzbC41MzcuOTQyLTIuMzggNS4zNjRjLTEuMzEgMi45NS0yLjM4MiA1LjY3My0yLjM4MiA2LjA1MyAwIC44NzguNTc2IDIuMjY3IDEuMTMgMi43MjYuMjM0LjE5NSAyLjQ1NyAxLjI2NSA0LjkzOSAyLjM3OGw0LjUxIDIuMDI1LjE3OCAxLjE0OGMuMjMgMS40OTUuMjYgNS4xNjcuMDUyIDYuMjFsLS4xNjMuODE2aC0yLjU3NWMtMi45ODcgMC0yLjc1Ni0uMjY3LTIuOTE4IDMuMzk2LS4xMTggMi42NTYtLjc2IDQuMTI0LTIuMjIgNS4wNzUtMi4zNzcgMS41NTEtNi4zMDQgMS4yNy03Ljk3LS41Ny0uMjU1LS4yODQtLjc1Mi0xLjcwNS0xLjEwNS0zLjE2LTEuMDMtNC4yNTQtMi40MTMtNi42NC01LjE5My04Ljk2NS0uODc4LS43MzMtMS41OTUtMS40MTgtMS41OTUtMS41MjIgMC0uMTAyLjk2NS0uOTE1IDIuMTQ1LTEuODAzIDQuMjk4LTMuMjQgNi43Ny03LjAxMiA3LjA0LTEwLjc0Ny41MTktNy4xMjYtNS4xNTgtMTMuNzY3LTEzLjYwMi0xNS45Mi0yLjAwMi0uNTEtMi44NTctLjUyNi0yNy42MjQtLjUyNi0xNC4wNTcgMC0yNS41Ni0uMDkyLTI1LjU2LS4yMDQgMC0uMjYzIDMuMTI1LTMuMjk1IDQuOTY1LTQuODE2IDUuMDU0LTQuMTc4IDExLjYxOC03LjQ2NSAxOC40MTctOS4yMmwyLjM1LS42MSAzLjM0IDMuMzg3YzEuODM5IDEuODYzIDMuNjQgMy41IDQuMDAzIDMuNjM3TTIwLjMgNDYuMzRjMS41MzkgMS4wMDggMi4xNyAzLjU0IDEuMjYgNS4wNjItMS40MDUgMi4zNTYtNC45NjYgMi40NTUtNi4zNzMuMTc4LTIuMDQ2LTMuMzA5IDEuODk1LTcuMzQ5IDUuMTEzLTUuMjRtOTAuNjcyLjEzYzQuMDI2IDIuNDU0LjkwNiA4LjQ5My0zLjQwNCA2LjU4Ni0yLjg3Ny0xLjI3My0yLjk3LTUuMjA2LS4xNTUtNi42NCAxLjE3NC0uNiAyLjUyMy0uNTc5IDMuNTYuMDUzTTMyLjE2MyA2MS41djE1LjAyaC0xMy4yOGwtLjUyNi0yLjI4NWMtMS4wMzYtNC41LTEuNDcyLTkuMTU2LTEuMjExLTEyLjk2OWwuMTgyLTIuNjc5IDQuNTY1LTIuMDQ3YzIuODY0LTEuMjgzIDQuNzA2LTIuMjYyIDQuOTQzLTIuNjI1IDEuMDM4LTEuNTg0Ljk0LTIuNzE1LS41MTgtNS45MzNsLS42OC0xLjUwMmg2LjUyM1Y2MS41TTcwLjM5IDQ3LjEzMmMyLjg0My43NCA0LjM0NSAyLjI0NSA0LjM0OSA0LjM1NS4wMDIgMS41NS0uNzY1IDIuNTItMi42NyAzLjM4LTEuMzQ4LjYxLTEuNTYyLjYyNS0xMC4wNjMuNzA4bC04LjY4Ni4wODR2LTguOTJoNy43ODJjNi4wNzggMCA4LjExMi4wODYgOS4yODguMzkzbS0yLjkzNCAyMS41NTRjMS40MS4zOTIgMy4wNzYgMS42MTYgMy45MyAyLjg4OC44OTggMS4zMzcgMS40MjMgMy4wNzYgMi42NjcgOC44MzYgMS4wNSA0Ljg3IDEuNzI3IDYuNDYgMy42MiA4LjUzMiAyLjM0NSAyLjU2NiAxLjggMi40NjYgMTMuNTE0IDIuNDY2IDUuNjEgMCAxMC4xOTguMDkgMTAuMTk4LjIgMCAuMTk3LTMuODYzIDQuNzY0LTQuMDMgNC43NjQtLjA0OCAwLTIuMDY2LS40MjItNC40ODQtLjkzOS02LjgyOS0xLjQ1OC03LjA3NS0xLjI4Ny04LjY0MiA2LjAzMmwtMS4wMDggNC43MDItLjkxLjQ0OGMtMS41MTguNzUtNi40NTMgMi4yOTItOS4wMSAyLjgyLTQuMjI4Ljg3LTguODI4IDEuMTYyLTEyLjg3MS44MjEtNi44OTMtLjU4NS0xNi4wMi0zLjI1OS0xNi4zNzctNC44LS4wNzUtLjMyNy0uNTM1LTIuNDQzLTEuMDE4LTQuNzA0LS40ODUtMi4yNi0xLjA3NC00LjQwNC0xLjMxLTQuNzY0LTEuMTMtMS43MjQtMi4zMTgtMS44My03LjU0Ny0uNjc0LTEuOTguNDQtMy43MDguNzk2LTMuODQuNzk2LS4yNDggMC0zLjkyMy00LjI0OS0zLjkyMy00LjUzNSAwLS4wOSA4LjcyOC0uMTk0IDE5LjM5Ni0uMjNsMTkuMzk1LS4wNjYuMDctNi44OWMuMDUtNC44NjUtLjAxOC02Ljk5Ny0uMjMtNy4yNS0uMjM0LS4yODQtMS40ODUtLjM1OC02LjAxMS0uMzU4SDUzLjMydi04LjM2bDYuNTk3LjAwMWMzLjYyNi4wMDIgNy4wMi4xMiA3LjUzOS4yNjRNMzcuNTcgMTAwLjAyYzMuMDg0IDEuODggMS42MDUgNi44MDQtMi4wNDMgNi44LTMuNzQgMC01LjEyNy00Ljg4LTEuOTQtNi44MjYgMS4wNTUtLjY0MyAyLjkwOC0uNjMgMy45ODMuMDI2bTU2LjQ4LjIwNmMxLjUxMiAxLjEwOCAyLjAxNSAzLjQxMyAxLjA3OSA0Ljk1LTIuNDYgNC4wMzQtOC42MTIuODI3LTYuNTU3LTMuNDE5IDEuMDEtMi4wODUgMy42OTUtMi44MzcgNS40NzgtMS41MyIvPjwvc3ZnPg=="/>
+
+  <!-- Zone 3: Bottom-Left Plane (Pine Emerald) -->
+  <rect x="56" y="632" width="600" height="224" rx="12" fill="#EFFAF5" stroke="#177A5A" stroke-width="1.6"/>
+  <text x="312" y="662" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="16" font-weight="700" fill="#0F172A">无损日志与还原</text>
+  <rect x="504" y="644" width="132" height="24" rx="6" fill="#177A5A"/>
+  <text x="570" y="660" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#FFFFFF">恢复官方原签名</text>
+
+  <!-- Zone 4: Bottom-Right Plane (Warm Amber) -->
+  <rect x="688" y="632" width="856" height="224" rx="12" fill="#FEF7EC" stroke="#C27018" stroke-width="1.6"/>
+  <text x="708" y="662" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="16" font-weight="700" fill="#0F172A">零弹窗应用内界面与更新自愈</text>
+  <rect x="1376" y="644" width="148" height="24" rx="6" fill="#FBE7C6" stroke="#C27018" stroke-width="1"/>
+  <text x="1450" y="660" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#874A0B">仅监听 127.0.0.1</text>
+
+  <!-- ==================== CONNECTORS (BEHIND INNER CARDS) ==================== -->
+
+  <!-- Zone 1 Desktop + CLI -> Stage 1 Container Parser (clear right of Zone 2 header) -->
+  <path d="M 288 220 L 288 336" fill="none" stroke="#52657D" stroke-width="2" marker-end="url(#arr-slate)"/>
+  <path d="M 784 220 L 784 252 Q 784 260 776 260 L 336 260 Q 328 260 328 268 L 328 336" fill="none" stroke="#52657D" stroke-width="1.9" marker-end="url(#arr-slate)"/>
+
+  <!-- Zone 1 Rule Pack -> Stage 3 Disassembler -->
+  <path d="M 1292 220 L 1292 252 Q 1292 260 1284 260 L 964 260 Q 956 260 956 268 L 956 336" fill="none" stroke="#1E5AA8" stroke-width="1.9" marker-end="url(#arr-blue)"/>
+
+  <!-- Zone 2 Horizontal Backbone Spine (Stage 1 -> 2 -> 3 -> 4) -->
+  <line x1="360" y1="448" x2="392" y2="448" stroke="#1E5AA8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+  <line x1="712" y1="448" x2="744" y2="448" stroke="#1E5AA8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+  <line x1="1168" y1="448" x2="1200" y2="448" stroke="#1E5AA8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+
+  <!-- Stage 4 Atomic Swap -> Zone 3 Undo Journal Cylinder (upper horizontal lane y=596) -->
+  <path d="M 1300 560 L 1300 588 Q 1300 596 1292 596 L 184 596 Q 176 596 176 604 L 176 688" fill="none" stroke="#177A5A" stroke-width="2" marker-end="url(#arr-green)"/>
+
+  <!-- Zone 3 Rebase Card -> Stage 1 (lower horizontal lane y=616) -->
+  <path d="M 472 688 L 472 624 Q 472 616 464 616 L 232 616 Q 224 616 224 608 L 224 564" fill="none" stroke="#177A5A" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arr-green)"/>
+
+  <!-- Zone 3 Cylinder -> Rebase & Restore cards -->
+  <path d="M 272 722 L 308 722" fill="none" stroke="#177A5A" stroke-width="1.8" marker-end="url(#arr-green)"/>
+  <path d="M 272 802 L 308 802" fill="none" stroke="#177A5A" stroke-width="1.8" marker-end="url(#arr-green)"/>
+
+  <!-- Outer Left Rail: Restore -> Zone 1 Desktop Target (bit-exact revert loop) -->
+  <path d="M 308 820 L 292 820 Q 284 820 284 828 L 284 870 Q 284 878 276 878 L 32 878 Q 24 878 24 870 L 24 188 Q 24 180 32 180 L 72 180" fill="none" stroke="#177A5A" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-green)"/>
+
+  <!-- Zone 4 internal flows -->
+  <line x1="1096" y1="722" x2="1132" y2="722" stroke="#C27018" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-amber)" marker-start="url(#arr-amber)"/>
+  <line x1="900" y1="756" x2="900" y2="770" stroke="#C27018" stroke-width="1.8" marker-end="url(#arr-amber)"/>
+
+  <!-- Stage 4 Status -> Zone 4 Sidecar Monitor (lane y=614 strictly right of x=1300 stop, drops clear at x=1044) -->
+  <path d="M 1420 560 L 1420 606 Q 1420 614 1412 614 L 1052 614 Q 1044 614 1044 622 L 1044 684" fill="none" stroke="#C27018" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+
+  <!-- Outer Right Rail: Zone 4 Auto-Heal Workers -> Zone 1 Desktop & CLI top entry -->
+  <path d="M 1524 802 L 1564 802 Q 1572 802 1572 794 L 1572 126 Q 1572 118 1564 118 L 792 118 Q 784 118 784 126 L 784 136" fill="none" stroke="#C27018" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-amber)"/>
+  <path d="M 784 118 L 444 118 Q 436 118 436 126 L 436 136" fill="none" stroke="#C27018" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arr-amber)"/>
+
+  <!-- ==================== ZONE 1 INNER CARDS ==================== -->
+
+  <!-- Card 1A: Antigravity Desktop -->
+  <g transform="translate(76, 140)">
+    <rect x="0" y="0" width="444" height="80" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <rect x="14" y="20" width="40" height="40" rx="8" fill="#0F172A"/>
+    <path d="M26 48 L34 29 L42 48" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M29 43 H39" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+    <path d="M24 52 H44" fill="none" stroke="#10B981" stroke-width="2.4" stroke-linecap="round"/>
+    <text x="68" y="36" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Antigravity 桌面端</text>
+    <text x="68" y="57" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">language_server（App v44.9.1）</text>
+    <rect x="352" y="27" width="76" height="26" rx="6" fill="#E8EEF5"/>
+    <text x="390" y="44" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="600" fill="#1E293B">210 MB</text>
+  </g>
+
+  <!-- Card 1B: agy CLI -->
+  <g transform="translate(564, 140)">
+    <rect x="0" y="0" width="444" height="80" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <rect x="14" y="20" width="40" height="40" rx="8" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+    <image x="22" y="28" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS10ZXJtaW5hbCIKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9IjI0IgogIGhlaWdodD0iMjQiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjNTI2NTdEIgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik0xMiAxOWg4IiAvPgogIDxwYXRoIGQ9Im00IDE3IDYtNi02LTYiIC8+Cjwvc3ZnPg=="/>
+    <text x="68" y="36" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Antigravity CLI</text>
+    <text x="68" y="57" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">agy 可执行文件（CLI v1.5.24）</text>
+    <rect x="352" y="27" width="76" height="26" rx="6" fill="#E8EEF5"/>
+    <text x="390" y="44" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="600" fill="#1E293B">241 MB</text>
+  </g>
+
+  <!-- Card 1C: Presets & Rules -->
+  <g transform="translate(1052, 140)">
+    <rect x="0" y="0" width="470" height="80" rx="8" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+    <rect x="14" y="20" width="40" height="40" rx="8" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+    <image x="22" y="28" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1maWxlLWNvZGUiCiAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogIHdpZHRoPSIyNCIKICBoZWlnaHQ9IjI0IgogIHZpZXdCb3g9IjAgMCAyNCAyNCIKICBmaWxsPSJub25lIgogIHN0cm9rZT0iIzUyNjU3RCIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJNNiAyMmEyIDIgMCAwIDEtMi0yVjRhMiAyIDAgMCAxIDItMmg4YTIuNCAyLjQgMCAwIDEgMS43MDQuNzA2bDMuNTg4IDMuNTg4QTIuNCAyLjQgMCAwIDEgMjAgOHYxMmEyIDIgMCAwIDEtMiAyeiIgLz4KICA8cGF0aCBkPSJNMTQgMnY1YTEgMSAwIDAgMCAxIDFoNSIgLz4KICA8cGF0aCBkPSJNMTAgMTIuNSA4IDE1bDIgMi41IiAvPgogIDxwYXRoIGQ9Im0xNCAxMi41IDIgMi41LTIgMi41IiAvPgo8L3N2Zz4="/>
+    <text x="68" y="36" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">预设档位与规则源</text>
+    <text x="68" y="57" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">内置 6 核心 + 3 可选规则与 TOML 扩展</text>
+    <rect x="372" y="27" width="82" height="26" rx="6" fill="#D8E8FC"/>
+    <text x="413" y="44" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#153E75">范围校验</text>
+  </g>
+
+  <!-- ==================== ZONE 2 HERO STAGE CARDS ==================== -->
+
+  <!-- Stage 1: Container Parser -->
+  <g transform="translate(76, 340)">
+    <rect x="0" y="0" width="284" height="220" rx="8" fill="#FFFFFF" stroke="#1E5AA8" stroke-width="1.4"/>
+    <path d="M 0 8 Q 0 0 8 0 L 276 0 Q 284 0 284 8 L 284 28 L 0 28 Z" fill="#D8E8FC"/>
+    <line x1="0" y1="28" x2="284" y2="28" stroke="#93C5FD" stroke-width="1"/>
+    <text x="14" y="18.5" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700" fill="#153E75">01</text>
+    <text x="270" y="18.5" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#153E75">PE / Mach-O / ELF</text>
+
+    <text x="16" y="56" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">容器与切片解析</text>
+    <text x="16" y="76" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">提取代码段与签名目录</text>
+
+    <g data-role="micro-visual" transform="translate(16, 98)">
+      <rect x="0" y="0" width="252" height="28" rx="5" fill="#F0F6FE" stroke="#93C5FD" stroke-width="1"/>
+      <rect x="6" y="6" width="54" height="16" rx="3" fill="#1E5AA8"/>
+      <text x="33" y="18" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">PE64</text>
+      <text x="72" y="18" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#1E293B">x86-64 Windows</text>
+
+      <rect x="0" y="38" width="252" height="28" rx="5" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+      <rect x="6" y="44" width="54" height="16" rx="3" fill="#52657D"/>
+      <text x="33" y="56" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">FAT</text>
+      <text x="72" y="56" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#1E293B">Mach-O arm64 / x64</text>
+
+      <rect x="0" y="76" width="252" height="28" rx="5" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+      <rect x="6" y="82" width="54" height="16" rx="3" fill="#52657D"/>
+      <text x="33" y="94" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#FFFFFF">ELF64</text>
+      <text x="72" y="94" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#1E293B">Linux x64 / arm64</text>
+    </g>
+  </g>
+
+  <!-- Stage 2: Go gopclntab Resolver -->
+  <g transform="translate(396, 340)">
+    <rect x="0" y="0" width="316" height="220" rx="8" fill="#FFFFFF" stroke="#1E5AA8" stroke-width="1.4"/>
+    <path d="M 0 8 Q 0 0 8 0 L 308 0 Q 316 0 316 8 L 316 28 L 0 28 Z" fill="#D8E8FC"/>
+    <line x1="0" y1="28" x2="316" y2="28" stroke="#93C5FD" stroke-width="1"/>
+    <text x="14" y="18.5" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700" fill="#153E75">02</text>
+    <text x="302" y="18.5" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#153E75">0xFFFFFFF1</text>
+
+    <rect x="16" y="40" width="32" height="32" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <image x="20" y="44" width="24" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMTI4IDEyOCI+PGRlZnM+PHBhdGggaWQ9ImdvLW9yaWdpbmFsLWEiIGQ9Ik0xOC44IDFoOTAuNXYxMjZIMTguOHoiLz48L2RlZnM+PGNsaXBQYXRoIGlkPSJnby1vcmlnaW5hbC1iIj48dXNlIHhsaW5rOmhyZWY9IiNnby1vcmlnaW5hbC1hIiBvdmVyZmxvdz0idmlzaWJsZSIvPjwvY2xpcFBhdGg+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGZpbGw9IiNGNkQyQTIiIGQ9Ik0yMS4xIDY4LjdjLjIgMy41IDMuNyAxLjkgNS4zLjggMS41LTEuMSAyLS4yIDIuMS0yLjMuMS0xLjQuMi0yLjcuMi00LjEtMi4zLS4yLTQuOC4zLTYuNyAxLjctLjkuNy0yLjggMy0uOSAzLjkiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGQ9Ik0yMyA3MS4yYy0uNyAwLTItLjMtMi4yLTIuMy0uNi0uNC0uOC0uOS0uOC0xLjItLjEtMS4yIDEuMi0yLjYgMS45LTMuMSAxLjYtMS4yIDMuNy0xLjggNS45LTEuOGgxLjN2LjNjLjEgMS4xIDAgMi4yLS4xIDMuMiAwIC4zIDAgLjYtLjEuOS0uMSAxLjUtLjQgMS43LTEuMSAyLS4zLjEtLjYuMi0xLjEuNi0uNS4zLTIuMiAxLjQtMy43IDEuNHptNC44LTcuOGMtMi4xIDAtNCAuNi01LjUgMS43LS43LjUtMS43IDEuNy0xLjYgMi41IDAgLjMuMi42LjYuOGwuMi4xdi4yYy4xIDEuNi45IDEuOCAxLjUgMS44IDEgMCAyLjQtLjcgMy4zLTEuMy42LS40IDEtLjUgMS4zLS42LjUtLjIuNi0uMi43LTEuNCAwLS4zIDAtLjYuMS0uOS4xLS45LjEtMS45LjEtMi44LS4zLS4xLS41LS4xLS43LS4xeiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGZpbGw9IiNDNkIxOTgiIGQ9Ik0yMS4xIDY4LjdjLjUtLjIgMS4xLS4zIDEuNC0uOCIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZD0iTTIxLjEgNjljLS4xIDAtLjMtLjEtLjMtLjItLjEtLjIgMC0uNC4yLS40LjEgMCAuMi0uMS4yLS4xLjQtLjIuOC0uMyAxLS42LjEtLjEuMy0uMi41LS4xLjEuMS4yLjMuMS41LS40LjUtLjkuNy0xLjMuOGwtLjIuMWgtLjJ6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZmlsbD0iIzZBRDdFNSIgZD0iTTI5LjMgMjYuNGMtMTMuNi0zLjgtMy41LTIxLjEgNy40LTE0bC03LjQgMTR6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBkPSJNMjkuNSAyNi44bC0uMy0uMWMtNy0yLTYuOS03LTYuNy04LjUuNS0zLjggNC4xLTcuOCA4LjktNy44IDEuOSAwIDMuNy42IDUuNSAxLjhsLjMuMi03LjcgMTQuNHptMS45LTE1LjdjLTQuNSAwLTcuOCAzLjctOC4zIDcuMi0uNSAzLjYgMS43IDYuNCA2IDcuN2w3LjEtMTMuNWMtMS41LS45LTMuMS0xLjQtNC44LTEuNHoiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBmaWxsPSIjNkFEN0U1IiBkPSJNODkuNiAxMS4xYzEwLjctNy41IDIwLjUgOS41IDggMTMuOGwtOC0xMy44eiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZD0iTTk3LjUgMjUuM0w4OS4yIDExbC4zLS4yYzEuOS0xLjMgMy44LTIgNS43LTIgNC42IDAgNy45IDMuOCA4LjYgNy41LjMgMS41LjYgNi42LTYgOC44bC0uMy4yem0tNy40LTE0bDcuNyAxMy4zYzMuOS0xLjQgNS45LTQuNCA1LjMtOC0uNi0zLjQtMy43LTYuOS03LjktNi45LTEuNy0uMS0zLjQuNC01LjEgMS42eiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGZpbGw9IiNGNkQyQTIiIGQ9Ik05MiAxMTIuM2MyLjcgMS43IDcuNyA2LjggMy42IDkuMy0zLjkgMy42LTYuMS00LTkuNi01IDEuNS0yIDMuNC0zLjkgNi00LjMiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGQ9Ik05My41IDEyMi45Yy0xLjYgMC0zLTEuNi00LjItMy4xLTEuMS0xLjItMi4yLTIuNS0zLjQtMi45bC0uNS0uMS4zLS40YzEuMi0xLjcgMy4yLTMuOSA2LjItNC40aC4xbC4xLjFjMS43IDEuMSA1LjQgNC4yIDUuMyA3LjEgMCAxLjEtLjYgMi0xLjcgMi43LS43LjctMS40IDEtMi4yIDF6bS03LTYuNWMxLjIuNSAyLjIgMS44IDMuMiAyLjkgMS4yIDEuNSAyLjQgMi44IDMuNyAyLjguNiAwIDEuMi0uMyAxLjgtLjloLjFjLjktLjYgMS40LTEuMyAxLjQtMi4yIDAtMi4zLTIuOS01LjItNC45LTYuNS0xLjguNS0zLjYgMS43LTUuMyAzLjl6bTkuMSA1LjVjLS4xIDAtLjItLjEtLjMtLjItLjItLjQtLjQtLjktLjUtMS4zLS4zLS44LS42LTEuNi0xLjItMi4yLS4xLS4xLS4xLS4zIDAtLjUuMS0uMS4zLS4xLjUgMCAuNy43IDEuMSAxLjYgMS40IDIuNWwuNSAxLjJjLjEuMiAwIC40LS4xLjVoLS4zeiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGZpbGw9IiNGNkQyQTIiIGQ9Ik00My4yIDExOC4xYy0zLjIuNS01IDMuNC03LjcgNC45LTIuNSAxLjUtMy41LS41LTMuNy0uOS0uNC0uMi0uNC4yLTEtLjQtMi4zLTMuNyAyLjQtNi40IDQuOS04LjIgMy41LS44IDUuNyAyLjIgNy41IDQuNiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZD0iTTMzLjggMTIzLjhjLTEuMyAwLTItMS4xLTIuMi0xLjVoLS4xYy0uMyAwLS41LS4xLS45LS41di0uMWMtMi4yLTMuNSAxLjYtNi4yIDQuMS04bC45LS42aC4yYy40LS4xLjctLjEgMS4xLS4xIDMgMCA0LjkgMi42IDYuNSA0LjdsLjUuNy0uNi4xYy0xLjkuMy0zLjMgMS41LTQuNyAyLjctLjkuOC0xLjggMS41LTIuOCAyLjEtLjguMy0xLjQuNS0yIC41em0tMi4yLTIuMWMuMSAwIC4yIDAgLjQuMWguMWwuMS4xYy4yLjMuNyAxLjIgMS43IDEuMi41IDAgMS0uMiAxLjUtLjUgMS0uNSAxLjktMS4zIDIuNy0yIDEuMy0xLjEgMi43LTIuMyA0LjUtMi44LTEuNS0yLTMuMy00LjItNS44LTQuMi0uMyAwLS42IDAtLjkuMWwtLjguNmMtMi42IDEuOC01LjggNC4xLTMuOSA3LjEuMS4yLjIuMy40LjN6bS4yLjdjLS4yIDAtLjQtLjItLjMtLjQuMS0xIC42LTEuNyAxLjEtMi41LjMtLjQuNS0uOC43LTEuMi4xLS4yLjMtLjIuNC0uMi4yLjEuMi4zLjIuNC0uMi41LS41LjktLjggMS4zLS41LjctLjkgMS4zLTEgMi4xIDAgLjQtLjEuNS0uMy41eiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yOS45IDIxLjdjLTEuOC0uOS0zLjEtMi4yLTItNC4zIDEtMS45IDIuOS0xLjcgNC43LS44bC0yLjcgNS4xem02NC45LTEuOGMxLjgtLjkgMy4xLTIuMiAyLTQuMy0xLTEuOS0yLjktMS43LTQuNy0uOGwyLjcgNS4xeiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGZpbGw9IiNGNkQyQTIiIGQ9Ik0xMDcuMSA2OC4yYy0uMiAzLjUtMy43IDEuOS01LjMuOC0xLjUtMS4xLTItLjItMi4xLTIuMy0uMS0xLjQtLjItMi43LS4yLTQuMSAyLjMtLjIgNC44LjMgNi43IDEuNyAxIC44IDIuOCAzIC45IDMuOSIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZD0iTTEwNS4zIDcwLjdjLTEuNSAwLTMuMi0xLjEtMy43LTEuNC0uNS0uMy0uOC0uNS0xLjEtLjYtLjgtLjMtMS0uNS0xLjEtMiAwLS4zIDAtLjYtLjEtLjktLjEtMS0uMi0yLjEtLjEtMy4ydi0uM2gxLjNjMi4yIDAgNC4zLjYgNS45IDEuOC43LjUgMiAxLjkgMS45IDMuMSAwIC40LS4yLjktLjggMS4yLS4yIDItMS41IDIuMy0yLjIgMi4zek05OS44IDYzYzAgLjkgMCAxLjkuMSAyLjggMCAuMyAwIC42LjEuOS4xIDEuMi4yIDEuMi43IDEuNC4zLjEuNy4zIDEuMy42LjkuNiAyLjMgMS4zIDMuMyAxLjMuNiAwIDEuNC0uMiAxLjUtMS44VjY4bC4yLS4xYy40LS4yLjYtLjQuNi0uOC4xLS44LS45LTItMS42LTIuNS0xLjUtMS4xLTMuNS0xLjctNS41LTEuNy0uMi4xLS40LjEtLjcuMXoiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBmaWxsPSIjQzZCMTk4IiBkPSJNMTA3LjEgNjguMmMtLjUtLjItMS4xLS4zLTEuNC0uOCIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZD0iTTEwNy4xIDY4LjZoLS4xbC0uMi0uMWMtLjUtLjItMS0uMy0xLjMtLjgtLjEtLjEtLjEtLjQuMS0uNS4xLS4xLjQtLjEuNS4xLjIuMy42LjQgMSAuNi4xIDAgLjIuMS4yLjEuMi4xLjMuMy4yLjQtLjEuMS0uMy4yLS40LjJ6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZmlsbD0iIzZBRDdFNSIgZD0iTTYyLjggNGMxMy42IDAgMjYuMyAxLjkgMzMgMTUgNiAxNC42IDMuOCAzMC40IDQuOCA0NS45LjggMTMuMyAyLjUgMjguNi0zLjYgNDAuOS02LjUgMTIuOS0yMi43IDE2LjItMzYgMTUuNy0xMC41LS40LTIzLjEtMy44LTI5LjEtMTMuNC02LjktMTEuMi0zLjctMjcuOS0zLjItNDAuNC42LTE0LjgtNC0yOS43LjktNDQuMUMzNC41IDguNSA0OC4xIDUuMSA2Mi44IDQiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGQ9Ik02My4zIDEyMS45aC0yLjVjLTQuMS0uMS0xMC4zLS44LTE2LjQtMy4zLTUuOS0yLjQtMTAuMi01LjgtMTMtMTAuMy01LjYtOS4xLTQuNi0yMS42LTMuNy0zMi43LjItMi44LjQtNS40LjUtNy45LjItNS4yLS4yLTEwLjYtLjctMTUuNy0uOC05LjQtMS42LTE5LjEgMS41LTI4LjUgMi40LTcgNi43LTEyIDEzLjItMTUuMiA1LjEtMi41IDExLjQtMy45IDIwLjQtNC42Qzc2IDMuNiA4OS4zIDUuNSA5NiAxOC44YzQuNCAxMC43IDQuNCAyMi4yIDQuNSAzMy4zIDAgNC4yIDAgOC41LjMgMTIuNy4xIDEuMy4yIDIuNi4yIDMuOS44IDEyLjIgMS43IDI2LTMuOSAzNy4yLTIuOCA1LjctNy43IDkuOS0xNC40IDEyLjYtNS40IDIuMi0xMi4yIDMuNC0xOS40IDMuNHpNNjIuOCA0LjNjLTE0LjEgMS4xLTI3LjkgNC4yLTMzIDE5LjQtMy4xIDkuMy0yLjMgMTguOS0xLjUgMjguMi40IDUuMi45IDEwLjUuNyAxNS44LS4xIDIuNS0uMyA1LjEtLjUgNy45LS45IDExLTEuOSAyMy40IDMuNiAzMi4zIDIuMyAzLjcgOS43IDEyLjUgMjguOCAxMy4yaDIuNWMyMi4xIDAgMzAuMy05LjggMzMuMy0xNS42IDUuNS0xMSA0LjYtMjQuOCAzLjktMzYuOS0uMS0xLjMtLjItMi42LS4yLTMuOS0uMi00LjItLjMtOC41LS4zLTEyLjctLjEtMTEtLjEtMjIuNS00LjQtMzMuMUM5Mi43IDEzIDg4LjIgOSA4MiA2LjdjLTYuNC0yLjEtMTMuNi0yLjQtMTkuMi0yLjR6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZmlsbD0iI2ZmZiIgZD0iTTY1LjIgMjIuMmMyLjQgMTQuMiAyNS42IDEwLjQgMjIuMy0zLjktMy0xMi44LTIzLjEtOS4yLTIyLjMgMy45IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBkPSJNNzYuMiAzMS41Yy00LjUgMC0xMC4yLTIuNC0xMS40LTkuMi0uMi0zLjIuOC02LjEgMi45LTguMyAyLjMtMi41IDUuOC0zLjkgOS40LTMuOSA0LjIgMCA5LjIgMi4yIDEwLjYgOC4zLjggMy40LjIgNi40LTEuNyA4LjgtMi4xIDIuNi01LjggNC4zLTkuOCA0LjN6bS0xMC43LTkuM2MuNSAyLjggMS44IDUgMy45IDYuNiAxLjggMS40IDQuMyAyLjEgNi44IDIuMSAzLjcgMCA3LjMtMS42IDkuMy00LjEgMS44LTIuMiAyLjMtNS4xIDEuNi04LjMtMS4zLTUuNy02LTcuNy0xMC03LjctMy40IDAtNi43IDEuNC04LjkgMy43LTEuOSAyLTIuOSA0LjctMi43IDcuN3oiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBmaWxsPSIjZmZmIiBkPSJNMzcuNSAyNC41YzMuMiAxMi4zIDIyLjkgOS4yIDIyLjItMy4yLS45LTE0LjgtMjUuMy0xMi0yMi4yIDMuMiIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PHBhdGggZD0iTTQ4IDMyLjdjLTQuMyAwLTkuMy0yLjEtMTAuOS04LjEtLjctMy41IDAtNi43IDItOS4xIDIuMi0yLjcgNS44LTQuMyA5LjctNC4zIDUuMiAwIDEwLjcgMy4xIDExLjEgMTAuMS4yIDIuOS0uNyA1LjUtMi43IDcuNi0yLjEgMi4zLTUuNiAzLjgtOS4yIDMuOHptLjgtMjAuOGMtMy43IDAtNy4xIDEuNS05LjIgNC0xLjkgMi4zLTIuNSA1LjItMS44IDguNUMzOS4yIDMwIDQ0IDMyIDQ4IDMyYzMuNCAwIDYuNy0xLjMgOC44LTMuNiAxLjgtMS45IDIuNy00LjQgMi41LTcuMS0uMi00LjMtMy4xLTkuNC0xMC41LTkuNHoiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBmaWxsPSIjZmZmIiBkPSJNNjggMzkuMmMwIDEuOC40IDMuOS4xIDUuOS0uNS45LTEuNCAxLTIuMiAxLjMtMS4xLS4yLTItLjktMi41LTEuOS0uMy0yLjIuMS00LjQuMi02LjZsNC40IDEuM3oiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGQ9Ik02NS45IDQ2LjhjLTEuMy0uMi0yLjMtMS0yLjgtMi4xLS4yLTEuNi0uMS0zLjEgMC00LjYuMS0uNy4xLTEuNC4xLTIuMXYtLjRsNS4xIDEuNnYuMmMwIC42LjEgMS4yLjEgMS45LjEgMS4zLjIgMi43IDAgNHYuMWMtLjQuOC0xLjEgMS0xLjggMS4zLS4yLS4xLS40IDAtLjcuMXptLTIuMi0yLjRjLjQuOSAxLjIgMS41IDIuMSAxLjcuMi0uMS40LS4xLjUtLjIuNi0uMiAxLjEtLjQgMS40LS45LjItMS4yLjEtMi41IDAtMy44IDAtLjYtLjEtMS4yLS4xLTEuN2wtMy44LTEuMmMwIC42LS4xIDEuMi0uMSAxLjctLjEgMS42LS4yIDMgMCA0LjR6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTQ2LjMgMjIuNWMwIDItMS41IDMuNi0zLjMgMy42LTEuOCAwLTMuMy0xLjYtMy4zLTMuNnMxLjUtMy42IDMuMy0zLjZjMS44IDAgMy4zIDEuNiAzLjMgMy42IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZmlsbD0iI2ZmZiIgZD0iTTQ1LjIgMjMuM2MwIC41LS40LjktLjguOXMtLjgtLjQtLjgtLjkuNC0uOS44LS45Yy41IDAgLjguNC44LjkiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNNzQuMiAyMS42YzAgMi0xLjUgMy42LTMuMyAzLjYtMS44IDAtMy4zLTEuNi0zLjMtMy42czEuNS0zLjYgMy4zLTMuNmMxLjggMCAzLjMgMS42IDMuMyAzLjYiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBmaWxsPSIjZmZmIiBkPSJNNzMuMiAyMi40YzAgLjUtLjMuOS0uOC45LS40IDAtLjgtLjQtLjgtLjlzLjMtLjkuOC0uOWMuNCAwIC44LjQuOC45TTU4LjQgMzljLTEuNSAzLjUuOCAxMC42IDQuOCA1LjQtLjMtMi4yLjEtNC40LjItNi42bC01IDEuMnoiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGQ9Ik02MC41IDQ2LjZjLS43IDAtMS40LS40LTEuOS0xLjItMS4xLTEuNi0xLjMtNC42LS41LTYuNWwuMS0uMiA1LjUtMS40di40bC0uMSAyLjJjLS4xIDEuNS0uMiAyLjkgMCA0LjR2LjFsLS4xLjFjLTEgMS40LTIgMi4xLTMgMi4xem0tMS44LTcuM2MtLjYgMS43LS40IDQuNC41IDUuNy40LjYuOC45IDEuMy45LjcgMCAxLjUtLjYgMi4zLTEuNi0uMi0xLjUtLjEtMyAuMS00LjRsLjEtMS43LTQuMyAxLjF6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZmlsbD0iI0Y2RDJBMiIgZD0iTTU4LjkgMzIuMmMtMi43LjItNC45IDMuNS0zLjUgNiAxLjkgMy40IDYtLjMgOC42IDAgMyAuMSA1LjQgMy4yIDcuOC42IDIuNy0yLjktMS4yLTUuNy00LjEtN2wtOC44LjR6IiBjbGlwLXBhdGg9InVybCgjZ28tb3JpZ2luYWwtYikiLz48cGF0aCBmaWxsPSIjMjMxRjIwIiBkPSJNNjkuNyA0MC4yYy0uOSAwLTEuOC0uNC0yLjctLjgtLjktLjQtMS45LS44LTMtLjhoLS4zYy0uOCAwLTEuNy4zLTIuNy43LTEuMS40LTIuMi43LTMuMi43LTEuMiAwLTIuMS0uNS0yLjctMS42LS43LTEuMi0uNi0yLjYuMS0zLjkuOC0xLjUgMi4yLTIuNCAzLjctMi42bDguOS0uNGguMWMyLjIuOSA0LjcgMi42IDUuMiA0LjYuMiAxLS4xIDItLjkgMi45LS44LjktMS42IDEuMi0yLjUgMS4yek02NC4xIDM4YzEuMSAwIDIuMi41IDMuMi45LjkuNCAxLjcuNyAyLjUuNy43IDAgMS4zLS4zIDEuOS0uOS43LS43LjktMS41LjgtMi4zLS40LTEuNy0yLjgtMy4zLTQuNy00LjFsLTguNy40Yy0xLjMuMS0yLjUgMS0zLjIgMi4yLS42IDEuMS0uNiAyLjMtLjEgMy4zLjUuOSAxLjEgMS4zIDIuMSAxLjMuOSAwIDEuOS0uNCAyLjktLjcgMS4xLS40IDItLjcgMy0uNyAwLS4yLjEtLjIuMy0uMXoiIGNsaXAtcGF0aD0idXJsKCNnby1vcmlnaW5hbC1iKSIvPjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNNTguNiAzMi4xYy0uMi00LjcgOC44LTUuMyA5LjgtMS40IDEuMSA0LTkuNCA0LjktOS44IDEuNCIgY2xpcC1wYXRoPSJ1cmwoI2dvLW9yaWdpbmFsLWIpIi8+PC9zdmc+"/>
+    <text x="58" y="54" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Go 符号表定位</text>
+    <text x="58" y="73" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">解析 gopclntab 与 textStart</text>
+
+    <g data-role="micro-visual" transform="translate(16, 94)">
+      <rect x="0" y="0" width="284" height="25" rx="4" fill="#F0F6FE" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="10" y="16.5" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#153E75">utils.GetCheckpointConfig</text>
+
+      <rect x="0" y="31" width="284" height="25" rx="4" fill="#F0F6FE" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="10" y="47.5" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#153E75">(*Manager).readGlobalRules</text>
+
+      <rect x="0" y="62" width="284" height="25" rx="4" fill="#F0F6FE" stroke="#BFDBFE" stroke-width="1"/>
+      <text x="10" y="78.5" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#153E75">(*Manager).parseRuleFile</text>
+
+      <rect x="0" y="93" width="284" height="25" rx="4" fill="#EFFAF5" stroke="#A7F3D0" stroke-width="1"/>
+      <text x="10" y="109.5" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#0F543D">(*Server).GetTokenBase</text>
+    </g>
+  </g>
+
+  <!-- Stage 3: Dual Disassembler (CORE HERO) -->
+  <g transform="translate(748, 340)">
+    <rect x="0" y="0" width="420" height="220" rx="8" fill="#FFFFFF" stroke="#1E5AA8" stroke-width="1.8"/>
+    <path d="M 0 8 Q 0 0 8 0 L 412 0 Q 420 0 420 8 L 420 28 L 0 28 Z" fill="#1E5AA8"/>
+    <text x="14" y="18.5" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700" fill="#FFFFFF">03  CORE ENGINE</text>
+    <text x="406" y="18.5" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#D8E8FC">iced-x86 / ARM64</text>
+
+    <rect x="16" y="40" width="32" height="32" rx="6" fill="#F0F6FE" stroke="#93C5FD" stroke-width="1"/>
+    <image x="20" y="44" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1jcHUiCiAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogIHdpZHRoPSIyNCIKICBoZWlnaHQ9IjI0IgogIHZpZXdCb3g9IjAgMCAyNCAyNCIKICBmaWxsPSJub25lIgogIHN0cm9rZT0iIzFFNUFBOCIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJNMTIgMjB2MiIgLz4KICA8cGF0aCBkPSJNMTIgMnYyIiAvPgogIDxwYXRoIGQ9Ik0xNyAyMHYyIiAvPgogIDxwYXRoIGQ9Ik0xNyAydjIiIC8+CiAgPHBhdGggZD0iTTIgMTJoMiIgLz4KICA8cGF0aCBkPSJNMiAxN2gyIiAvPgogIDxwYXRoIGQ9Ik0yIDdoMiIgLz4KICA8cGF0aCBkPSJNMjAgMTJoMiIgLz4KICA8cGF0aCBkPSJNMjAgMTdoMiIgLz4KICA8cGF0aCBkPSJNMjAgN2gyIiAvPgogIDxwYXRoIGQ9Ik03IDIwdjIiIC8+CiAgPHBhdGggZD0iTTcgMnYyIiAvPgogIDxyZWN0IHg9IjQiIHk9IjQiIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgcng9IjIiIC8+CiAgPHJlY3QgeD0iOCIgeT0iOCIgd2lkdGg9IjgiIGhlaWdodD0iOCIgcng9IjEiIC8+Cjwvc3ZnPg=="/>
+    <text x="58" y="54" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">指令级重编码与结构回退</text>
+    <text x="58" y="73" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">按立即数偏移与分支目标原地改写</text>
+
+    <!-- Machine-code diff micro-visual -->
+    <g data-role="micro-visual" transform="translate(16, 92)">
+      <rect x="0" y="0" width="388" height="22" rx="3" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.8"/>
+      <text x="10" y="15" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#8A2225">-  cmp  edx, 256000      ; 0x0003E800</text>
+
+      <rect x="0" y="25" width="388" height="22" rx="3" fill="#EFFAF5" stroke="#A7F3D0" stroke-width="0.8"/>
+      <text x="10" y="40" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#0F543D">+  cmp  edx, 734000      ; 0x000B3330</text>
+
+      <rect x="0" y="53" width="388" height="22" rx="3" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.8"/>
+      <text x="10" y="68" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#8A2225">-  jle  +0x02            ; 7E 02</text>
+
+      <rect x="0" y="78" width="388" height="22" rx="3" fill="#EFFAF5" stroke="#A7F3D0" stroke-width="0.8"/>
+      <text x="10" y="93" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#0F543D">+  jmp  +0x02            ; EB 02 (跳过远端覆写)</text>
+    </g>
+
+    <rect x="16" y="196" width="188" height="18" rx="4" fill="#E8EEF5"/>
+    <text x="110" y="209" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11" font-weight="600" fill="#1E293B">方法改名启用调用图回退</text>
+    <rect x="212" y="196" width="192" height="18" rx="4" fill="#D8E8FC"/>
+    <text x="308" y="209" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#153E75">10 hunks / 34 B</text>
+  </g>
+
+  <!-- Stage 4: Verifier & Atomic Swap -->
+  <g transform="translate(1204, 340)">
+    <rect x="0" y="0" width="318" height="220" rx="8" fill="#FFFFFF" stroke="#1E5AA8" stroke-width="1.4"/>
+    <path d="M 0 8 Q 0 0 8 0 L 310 0 Q 318 0 318 8 L 318 28 L 0 28 Z" fill="#D8E8FC"/>
+    <line x1="0" y1="28" x2="318" y2="28" stroke="#93C5FD" stroke-width="1"/>
+    <text x="14" y="18.5" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700" fill="#153E75">04</text>
+    <text x="304" y="18.5" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="#153E75">ATOMIC SWAP</text>
+
+    <rect x="16" y="40" width="32" height="32" rx="6" fill="#F0F6FE" stroke="#93C5FD" stroke-width="1"/>
+    <image x="20" y="44" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1zaGllbGQtY2hlY2siCiAgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIgogIHdpZHRoPSIyNCIKICBoZWlnaHQ9IjI0IgogIHZpZXdCb3g9IjAgMCAyNCAyNCIKICBmaWxsPSJub25lIgogIHN0cm9rZT0iIzFFNUFBOCIKICBzdHJva2Utd2lkdGg9IjIiCiAgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIgogIHN0cm9rZS1saW5lam9pbj0icm91bmQiCj4KICA8cGF0aCBkPSJNMjAgMTNjMCA1LTMuNSA3LjUtNy42NiA4Ljk1YTEgMSAwIDAgMS0uNjctLjAxQzcuNSAyMC41IDQgMTggNCAxM1Y2YTEgMSAwIDAgMSAxLTFjMiAwIDQuNS0xLjIgNi4yNC0yLjcyYTEuMTcgMS4xNyAwIDAgMSAxLjUyIDBDMTQuNTEgMy44MSAxNyA1IDE5IDVhMSAxIDAgMCAxIDEgMXoiIC8+CiAgPHBhdGggZD0ibTkgMTIgMiAyIDQtNCIgLz4KPC9zdmc+"/>
+    <text x="58" y="54" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">校验与原子替换</text>
+    <text x="58" y="73" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">防重叠检查与临时文件换盘</text>
+
+    <!-- Solid threshold comparison bars micro-visual -->
+    <g data-role="micro-visual" transform="translate(16, 98)">
+      <text x="0" y="10" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">上下文</text>
+      <text x="286" y="10" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#153E75">256K → 734K</text>
+      <rect x="0" y="16" width="286" height="10" rx="5" fill="#E8EEF5"/>
+      <rect x="0" y="16" width="210" height="10" rx="5" fill="#1E5AA8"/>
+      <rect x="0" y="16" width="73" height="10" rx="5" fill="#52657D"/>
+
+      <text x="0" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">单规则</text>
+      <text x="286" y="48" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#0F543D">24KB → 1 MiB</text>
+      <rect x="0" y="54" width="286" height="10" rx="5" fill="#E8EEF5"/>
+      <rect x="0" y="54" width="176" height="10" rx="5" fill="#177A5A"/>
+      <rect x="0" y="54" width="12" height="10" rx="5" fill="#52657D"/>
+
+      <text x="0" y="86" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">总预算</text>
+      <text x="286" y="86" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="700" fill="#0F543D">20K → 128K</text>
+      <rect x="0" y="92" width="286" height="10" rx="5" fill="#E8EEF5"/>
+      <rect x="0" y="92" width="196" height="10" rx="5" fill="#177A5A"/>
+      <rect x="0" y="92" width="32" height="10" rx="5" fill="#52657D"/>
+    </g>
+  </g>
+
+  <!-- ==================== ZONE 3 INNER SHAPES (EMERALD) ==================== -->
+
+  <!-- Database/Journal Cylinder silhouette -->
+  <g transform="translate(80, 692)">
+    <path d="M 0 18 L 0 124 A 96 18 0 0 0 192 124 L 192 18 Z" fill="#FFFFFF" stroke="#177A5A" stroke-width="1.6"/>
+    <ellipse cx="96" cy="18" rx="96" ry="18" fill="#CEEFE0" stroke="#177A5A" stroke-width="1.6"/>
+    <text x="96" y="64" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Undo Journal</text>
+    <text x="96" y="85" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="600" fill="#0F543D">~3.7 KB JSON</text>
+    <rect x="22" y="98" width="148" height="22" rx="5" fill="#EFFAF5" stroke="#A7F3D0" stroke-width="1"/>
+    <text x="96" y="113" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#0F543D">orig / new SHA-256</text>
+  </g>
+
+  <!-- Card 3B: Hot Preset Rebase -->
+  <g transform="translate(312, 690)">
+    <rect x="0" y="0" width="324" height="64" rx="8" fill="#FFFFFF" stroke="#177A5A" stroke-width="1.3"/>
+    <text x="16" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">热切档位 Rebase</text>
+    <text x="16" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">按原始基线重算，支持直接切档</text>
+  </g>
+
+  <!-- Card 3C: Bit-Exact Restore -->
+  <g transform="translate(312, 770)">
+    <rect x="0" y="0" width="324" height="64" rx="8" fill="#FFFFFF" stroke="#177A5A" stroke-width="1.3"/>
+    <rect x="14" y="16" width="32" height="32" rx="6" fill="#EFFAF5" stroke="#A7F3D0" stroke-width="1"/>
+    <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1yb3RhdGUtY2N3IgogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9IiMxNzdBNUEiCiAgc3Ryb2tlLXdpZHRoPSIyIgogIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICBzdHJva2UtbGluZWpvaW49InJvdW5kIgo+CiAgPHBhdGggZD0iTTMgMTJhOSA5IDAgMSAwIDktOSA5Ljc1IDkuNzUgMCAwIDAtNi43NCAyLjc0TDMgOCIgLz4KICA8cGF0aCBkPSJNMyAzdjVoNSIgLz4KPC9zdmc+"/>
+    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">逐字节精确还原</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">校验 SHA-256，恢复厂商签名</text>
+  </g>
+
+  <!-- ==================== ZONE 4 INNER CARDS (AMBER) ==================== -->
+
+  <!-- Card 4A: Native Sidecar Panel -->
+  <g transform="translate(708, 690)">
+    <rect x="0" y="0" width="388" height="64" rx="8" fill="#FFFFFF" stroke="#C27018" stroke-width="1.4"/>
+    <rect x="14" y="16" width="32" height="32" rx="6" fill="#FEF7EC" stroke="#FCD34D" stroke-width="1"/>
+    <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1wYW5lbC1yaWdodCIKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9IjI0IgogIGhlaWdodD0iMjQiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjQzI3MDE4IgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxyZWN0IHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgeD0iMyIgeT0iMyIgcng9IjIiIC8+CiAgPHBhdGggZD0iTTE1IDN2MTgiIC8+Cjwvc3ZnPg=="/>
+    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">原生 Sidecar 侧栏面板</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">AUX_PANE 内嵌，跟随明暗主题</text>
+  </g>
+
+  <!-- Card 4B: Optional CDP Overlay -->
+  <g transform="translate(1136, 690)">
+    <rect x="0" y="0" width="388" height="64" rx="8" fill="#FFFFFF" stroke="#C27018" stroke-width="1.3"/>
+    <rect x="14" y="16" width="32" height="32" rx="6" fill="#FEF7EC" stroke="#FCD34D" stroke-width="1"/>
+    <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1zcGFya2xlcyIKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9IjI0IgogIGhlaWdodD0iMjQiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjQzI3MDE4IgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik0xMS4wMTcgMi44MTRhMSAxIDAgMCAxIDEuOTY2IDBsMS4wNTEgNS41NThhMiAyIDAgMCAwIDEuNTk0IDEuNTk0bDUuNTU4IDEuMDUxYTEgMSAwIDAgMSAwIDEuOTY2bC01LjU1OCAxLjA1MWEyIDIgMCAwIDAtMS41OTQgMS41OTRsLTEuMDUxIDUuNTU4YTEgMSAwIDAgMS0xLjk2NiAwbC0xLjA1MS01LjU1OGEyIDIgMCAwIDAtMS41OTQtMS41OTRsLTUuNTU4LTEuMDUxYTEgMSAwIDAgMSAwLTEuOTY2bDUuNTU4LTEuMDUxYTIgMiAwIDAgMCAxLjU5NC0xLjU5NHoiIC8+CiAgPHBhdGggZD0iTTIwIDJ2NCIgLz4KICA8cGF0aCBkPSJNMjIgNGgtNCIgLz4KICA8Y2lyY2xlIGN4PSI0IiBjeT0iMjAiIHI9IjIiIC8+Cjwvc3ZnPg=="/>
+    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">可选 CDP 窗口内浮层</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">Shadow DOM 轻提示与底栏胶囊</text>
+  </g>
+
+  <!-- Card 4C: Detached Relaunch Worker -->
+  <g transform="translate(708, 770)">
+    <rect x="0" y="0" width="388" height="64" rx="8" fill="#FFFFFF" stroke="#C27018" stroke-width="1.3"/>
+    <rect x="14" y="16" width="32" height="32" rx="6" fill="#FEF7EC" stroke="#FCD34D" stroke-width="1"/>
+    <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1yZWZyZXNoLWN3IgogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9IiNDMjcwMTgiCiAgc3Ryb2tlLXdpZHRoPSIyIgogIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICBzdHJva2UtbGluZWpvaW49InJvdW5kIgo+CiAgPHBhdGggZD0iTTMgMTJhOSA5IDAgMCAxIDktOSA5Ljc1IDkuNzUgMCAwIDEgNi43NCAyLjc0TDIxIDgiIC8+CiAgPHBhdGggZD0iTTIxIDN2NWgtNSIgLz4KICA8cGF0aCBkPSJNMjEgMTJhOSA5IDAgMCAxLTkgOSA5Ljc1IDkuNzUgMCAwIDEtNi43NC0yLjc0TDMgMTYiIC8+CiAgPHBhdGggZD0iTTggMTZIM3Y1IiAvPgo8L3N2Zz4="/>
+    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">独立重启 Worker</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">多进程等待并通过 .lnk 合并图标</text>
+  </g>
+
+  <!-- Card 4D: CLI Shell Shim -->
+  <g transform="translate(1136, 770)">
+    <rect x="0" y="0" width="388" height="64" rx="8" fill="#FFFFFF" stroke="#C27018" stroke-width="1.3"/>
+    <rect x="14" y="16" width="32" height="32" rx="6" fill="#F5F7FA" stroke="#CBD5E1" stroke-width="1"/>
+    <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS10ZXJtaW5hbCIKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9IjI0IgogIGhlaWdodD0iMjQiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjNTI2NTdEIgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik0xMiAxOWg4IiAvPgogIDxwYXRoIGQ9Im00IDE3IDYtNi02LTYiIC8+Cjwvc3ZnPg=="/>
+    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">agy CLI Shell Shim</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">启动前 &lt;1ms 检测更新并续补</text>
+  </g>
+
+  <!-- ==================== OPAQUE PILL EDGE LABELS ==================== -->
+
+  <g>
+    <rect x="476" y="248" width="112" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+    <text x="532" y="263" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#334155">只读读取二进制</text>
+  </g>
+
+  <g>
+    <rect x="1084" y="248" width="96" height="22" rx="4" fill="#FFFFFF" stroke="#93C5FD" stroke-width="0.9"/>
+    <text x="1132" y="263" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#153E75">规则与阈值</text>
+  </g>
+
+  <g>
+    <rect x="616" y="585" width="116" height="22" rx="4" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="0.9"/>
+    <text x="674" y="600" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F543D">记录差异 hunks</text>
+  </g>
+
+  <g>
+    <rect x="304" y="605" width="96" height="22" rx="4" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="0.9"/>
+    <text x="352" y="620" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F543D">基线重算</text>
+  </g>
+
+  <g>
+    <rect x="1152" y="603" width="112" height="22" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="0.9"/>
+    <text x="1208" y="618" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#874A0B">状态与版本轮询</text>
+  </g>
+
+  <g>
+    <rect x="1220" y="107" width="152" height="22" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="0.9"/>
+    <text x="1296" y="122" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#874A0B">relaunch / shim 续补</text>
+  </g>
+
+  <g>
+    <rect x="88" y="866" width="124" height="22" rx="4" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="0.9"/>
+    <text x="150" y="881" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F543D">restore 逐字节还原</text>
+  </g>
+</svg>

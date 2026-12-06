@@ -162,7 +162,7 @@ fn sweep_once(
             None => PatchState::Stock,
             Some(j)
                 if j.patched_sha256 == current_sha
-                    && j.tool_version.as_deref() == Some(env!("CARGO_PKG_VERSION")) =>
+                    && !journal::journal_needs_rule_upgrade(j) =>
             {
                 PatchState::Patched
             }

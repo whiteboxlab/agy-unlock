@@ -72,7 +72,8 @@ try {
     Write-Host "  Run 'agy-unlock' to start the step-by-step menu."
     Write-Host "  Quick start:"
     Write-Host "    agy-unlock relaunch        # close IDE, patch, reopen (~3s)"
-    Write-Host "    agy-unlock plugin install  # auto-detect after Update & Restart"
+    Write-Host "    agy-unlock plugin install  # native in-app side panel + auto-heal (zero OS popups)"
+    Write-Host "    agy-unlock cdp enable      # optional: in-app toast & 734K footer badge (127.0.0.1)"
     Write-Host "    agy-unlock shim install    # <1ms auto-heal before running agy"
 } finally {
     if (Test-Path $tmpDir) {

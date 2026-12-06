@@ -1,41 +1,69 @@
-# agy-unlock
+<div align="center">
 
-**Clean-room context auto-compaction & rules budget patcher for Antigravity Desktop (`language_server`) and `agy` CLI.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg" />
+  <img alt="agy-unlock" src="assets/banner-dark.svg" width="100%" />
+</picture>
 
-Single static Rust binary with zero runtime dependencies (no Go, Python, or Node required). Parses Go `gopclntab` directly and decodes real instructions (`iced-x86` on x86-64, fixed-width ARM64 encoder/decoder on aarch64) instead of relying on brittle full package paths or fixed byte offsets. Backed by a KB-sized lossless Undo Journal for hot preset switching, bit-exact restoration of vendor signatures, and optional silent auto-heal after client updates.
+<br /><br />
 
-[中文文档](README.md) · [AI-Assisted Setup](docs/ai-install.md)
+<p>
+  <a href="https://github.com/whiteboxlab/agy-unlock/releases/latest">
+    <img src="https://img.shields.io/github/v/release/whiteboxlab/agy-unlock?style=flat-square&color=10B981&label=release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
+  </a>
+  <img src="https://img.shields.io/badge/rust-2.33%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
+  </a>
+</p>
 
-> **Safety Boundary & Disclaimer**
->
-> - Strictly adjusts **local** context auto-compaction clamp thresholds and rule/customization truncation caps. A hard deny-list (enforced on external TOML rule packs too) rejects any target related to authentication, billing, quota multipliers, permissions, sandboxing, or safety filters.
-> - Patching invalidates the vendor's code signature (`agy-unlock restore` restores the original signed binary bit-for-bit via SHA-256 verification). On macOS, staged Mach-O binaries are automatically ad-hoc re-signed via `codesign --force --sign -` with an automatic full clean backup preserved for exact restoration.
-> - Modifying proprietary client binaries may conflict with upstream Terms of Service. Use at your own discretion. This repository contains zero vendor binary slices or decompiled source code.
+<p>
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#in-app-side-panel">In-App UI</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#presets--patch-sites">Presets &amp; Sites</a> ·
+  <a href="#cli-reference">CLI Reference</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="README.md"><strong>中文文档</strong></a>
+</p>
 
-## Highlights
+</div>
 
-- **Desktop + CLI in one engine**: auto-discovers both Antigravity Desktop (`language_server`) and `agy` CLI, handling symbol divergence across releases (e.g. `computeTruncatedCustomizations` vs `applyTruncation`).
-- **Real instruction decoding**: uses `iced-x86` `get_constant_offsets()` for exact immediate byte offsets and re-decodes every mutated instruction to verify round-trip integrity. Supports ordered alias suffixes, structural fallback matching, and external TOML rule packs (`--rules`).
-- **Safe on smaller-context models**: patches the hardcoded `min(window - reserve, 256000)` clamp in `utils.GetCheckpointConfig`, so 200K-window models stay bounded by their real window instead of overflowing.
-- **No 500 MB `.bak` piles**: stores exact `(offset, orig_bytes, new_bytes)` hunks plus full original/patched SHA-256 hashes in a ~2 KB JSON Undo Journal. Switch presets directly without restoring first. Pass `--full-backup` if you also want a complete copy.
-- **Update survival without killing active work**: default on-demand CLI plus optional `watch` / `service install` (Windows hidden Task Scheduler XML, macOS `launchd` LaunchAgent, Linux `systemd --user` timer). Waits for updater writes to settle, patches atomically when idle, and records `pending` when locked — never force-kills live sessions.
-- **Strict all-or-nothing atomicity**: any missing, drifted, or ambiguous rule aborts with zero bytes modified and prints a diagnostic (opt into partial patching explicitly via `--allow-partial`).
+---
 
-## Install
+Stock **Antigravity Desktop** (`language_server`) and **`agy` CLI** enforce three hardcoded local ceilings: automatic context compaction at **256K tokens**, per-file rule truncation at **24 KB**, and an aggregate rules budget of **20K tokens**, along with remote experiment flags that override local fallbacks.
 
-### Windows (PowerShell)
+**agy-unlock** is a standalone Rust binary (**2.33 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
+
+<div align="center">
+  <img src="assets/showcase-antigravity.png" alt="Antigravity Desktop with native agy-unlock auxiliary side panel, soft in-app toast, and 734K composer footer pill" width="100%" />
+  <p><sub>Antigravity Desktop running agy-unlock: native AUX_PANE side panel, optional 734K composer pill, and auto-dismissing in-app toast</sub></p>
+</div>
+
+---
+
+## Quick Start
+
+### Option 1: Install Script (with SHA-256 verification)
+
+**Windows (PowerShell)**
 
 ```powershell
 irm https://raw.githubusercontent.com/whiteboxlab/agy-unlock/main/install.ps1 | iex
 ```
 
-### macOS / Linux
+**macOS / Linux**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/whiteboxlab/agy-unlock/main/install.sh | bash
 ```
 
-### Build from source (Rust 1.80+)
+### Option 2: Build from Source
 
 ```bash
 git clone https://github.com/whiteboxlab/agy-unlock.git
@@ -43,71 +71,224 @@ cd agy-unlock
 cargo build --release --locked
 ```
 
-## Usage
+### Option 3: AI-Assisted Setup
 
-Default output is concise and guided (auto-detects Chinese/English; override with `--lang en|zh`). Pass `-v` / `--verbose` for raw disassembly diffs, offsets, and SHA-256 hashes, or `--json` for scripting.
+Paste [docs/ai-install.md](docs/ai-install.md) into any terminal-enabled AI assistant (Claude Code, Codex, Antigravity) to download, verify SHA-256, run a dry-run diff, and print the safe relaunch command.
 
-```bash
-# Simplest: launch the guided interactive menu
-agy-unlock
+### First Run
 
-# Close Antigravity, apply patch, and reopen automatically (~3s; preserves CDP port for agy-capsule)
+Run `agy-unlock` with no arguments for the interactive guided menu, or run:
+
+```powershell
+# 1. Close Antigravity, apply `extended` (734K / 1 MiB / 128K), and reopen (~3s)
 agy-unlock relaunch
 
-# Check patch, plugin, and CLI shim status
-agy-unlock status
+# 2. Install the native right-hand side panel + Update & Restart guard
+agy-unlock plugin install
 
-# Patch when Antigravity is already closed (or switch presets)
-agy-unlock apply
-agy-unlock apply --preset max
-agy-unlock apply --dry-run -v
-
-# Bit-exact restore of original vendor-signed binary
-agy-unlock restore
-
-# Native startup plugin — catches "Update & Restart" & shows silent desktop toast confirming active limits
-agy-unlock plugin install                 # native Yes/No dialog on updated build + on-change toast (recommended)
-agy-unlock plugin install --auto          # auto-relaunch once per new binary SHA-256
-agy-unlock plugin install --notify always # toast policy: on-change (default) | always | off
-agy-unlock plugin notify-test             # preview the silent OS toast
-agy-unlock plugin uninstall
-
-# Lightweight `agy` CLI shell shim (<1ms size+mtime check before launching agy)
+# 3. Install the <1ms `agy` CLI shell shim (takes effect in a new terminal)
 agy-unlock shim install
-agy-unlock shim uninstall
 
-# External TOML rule overrides (survive upstream renames without recompiling)
-agy-unlock rules export-template --out rules.toml
-agy-unlock rules validate rules.toml
-agy-unlock apply --rules rules.toml --dry-run
+# 4. Optional: enable loopback 127.0.0.1 CDP on shortcuts for in-app toast & footer pill
+agy-unlock cdp enable
 ```
 
-## Presets
+> Run `agy-unlock relaunch` from an **external terminal** so you do not terminate the terminal host running the command.
 
-| Preset | Context Clamp (`--context-limit`) | Per-File Rule Cap (`--rule-file-bytes`) | Rules Budget (`--rules-budget`) |
-| --- | ---: | ---: | ---: |
-| Stock | `256,000` tokens (+ remote experiment override) | `24,000` B (`24 KB`) | `20,000` tokens |
-| `balanced` | `512,000` tokens | `262,144` B (`256 KiB`) | `65,536` tokens |
-| `extended` (default) | `734,000` tokens | `1,048,576` B (`1 MiB`) | `131,072` tokens |
-| `max` | `820,000` tokens | `2,097,152` B (`2 MiB`) | `196,608` tokens |
+---
 
-- Individual toggles: `--no-context`, `--no-rule-file`, `--no-rules-budget`, `--keep-remote-checkpoint-override`, `--keep-remote-budget-override`, `--force`.
-- Opt-in extras (off by default): `--workflow-file-bytes`, `--customizations-budget`.
-- **CLI native env hint**: `agy` CLI `1.5.24` also supports `AGY_CLI_AUTO_COMPACT_OVERRIDE` (accepts tokens like `734000` or percentages like `75%`); `agy-unlock status` detects and reports it.
+## Highlights
 
-## Verification Matrix
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Desktop &amp; CLI Support</strong><br />
+      Auto-discovers both Antigravity Desktop (<code>language_server</code>) and <code>agy</code> CLI across PE64, Mach-O Universal (per-slice), and ELF64 for x86-64 and ARM64.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Remote Override Handling</strong><br />
+      Disables <code>applyFeatureProviderCheckpointOverrideConfig</code> and switches the <code>RulesBudget</code> / <code>CustomizationsBudget</code> conditional <code>jle</code> to <code>jmp</code>. Verified with 82.4 KB of rules loaded intact and sessions reaching 713.9K / 734.0K without early compaction.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>~3.7 KB Undo Journal &amp; Hot Switching</strong><br />
+      Stores exact before/after hunk hex and SHA-256 digests instead of multi-hundred-MB <code>.bak</code> files. Switch presets directly from the reconstructed baseline, or run <code>agy-unlock restore</code> to recover the original signed binary bit-for-bit.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Strict All-or-Nothing Writes</strong><br />
+      Validates immediate widths, offsets, and hunk overlap before atomically swapping the file. If any rule drifts on a new build, execution aborts with zero bytes changed (opt into partial patching with <code>--allow-partial</code>). Call-graph structural fallback handles method renames automatically.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Native In-App Panel</strong><br />
+      Serves a lightweight local HTTP UI directly from Rust into Antigravity's <code>SIDECAR_UI_ENTRYPOINT_AUX_PANE</code>, adapts to dark and light themes via <code>theme-change</code> CSS variables, updates its tab title (<code>734K</code> / <code>Repatch</code>), and includes bilingual switching plus two-click restore confirmation.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Clean Windows 11 Relaunch &amp; CLI Shim</strong><br />
+      Relaunches via <code>explorer.exe</code> using your pinned TaskBar, Start Menu, or Desktop <code>.lnk</code> shortcut to keep the <code>AppUserModelID</code> intact and keep a single merged taskbar icon. The shell shim checks <code>(size, mtime)</code> in under 1 ms before launching <code>agy</code>.
+    </td>
+  </tr>
+</table>
 
-| Platform / Arch | Format | Status |
-| --- | --- | --- |
-| Windows `x86_64` | PE32+ | **Verified on live binaries** (Antigravity Desktop `44.9.1` & `agy` CLI `1.5.24`, Go `1.28-RC01`, including bit-exact restore returning valid `CN=Google LLC` Authenticode signature) |
-| Linux `x86_64` / `aarch64` | ELF64 | Verified via instruction encoder/decoder + synthetic Go `gopclntab` fixtures + CI build (live feedback welcome) |
-| macOS `aarch64` / `x86_64` | Mach-O / Universal Fat | Verified via format parser + instruction encoder/decoder + CI build (includes automatic ad-hoc `codesign` & full backup) |
+---
 
-## State Directory & Exit Codes
+## In-App Side Panel
 
-- State directory defaults to `~/.agy-unlock` (override via `AGY_UNLOCK_HOME`).
-- Exit codes: `0` success · `1` general error · `2` strict rule validation failed (no bytes modified) · `3` target file locked · `4` no targets found · `5` unsupported format / missing `gopclntab` · `6` undo journal mismatch or corruption.
+Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.gemini/config/plugins/agy-unlock/` and merges `~/.gemini/config/config.json` without disturbing other plugins.
+
+1. **Native Side Panel (works out of the box, no CDP required)**: Runs on `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` with `X-Sidecar-Token` verification. Shows proportional stock-vs-unlocked capacity bars, preset picker with collapsible custom fields, Desktop & CLI status rows, automation switches, and two-step restore.
+2. **Optional Loopback CDP Overlays (`agy-unlock cdp enable`)**: When Antigravity exposes `DevToolsActivePort` (`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`), a pure-Rust WebSocket client injects Shadow-DOM-isolated elements inside the window (revert anytime with `agy-unlock cdp disable`):
+   - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`on-change` default, or `always` / `off`).
+   - **Update Action Bar**: Appears inside the window after an upstream update with a one-click **Patch & Restart** button.
+   - **Composer Footer Badge**: Compact `734K` / `Repatch` / `256K` pill next to the model picker; coexists cleanly with `agy-capsule`.
+
+<div align="center">
+  <img src="assets/panel-modes.png" alt="Dark theme, light theme, update-ready state, and optional CDP in-app overlays" width="100%" />
+  <p><sub>Top: native AUX_PANE panel (dark, light, update-ready) — Bottom: optional loopback CDP overlay components</sub></p>
+</div>
+
+---
+
+## Architecture
+
+<div align="center">
+  <img src="assets/architecture.svg" alt="agy-unlock architecture diagram" width="100%" />
+</div>
+
+1. **Container & Slice Parsing**: Parses PE64, Mach-O Universal Fat, and ELF64 sections and code-signature directories via `object`.
+2. **Go Symbol Resolution**: Built-in Go 1.20+ `gopclntab` parser (`0xFFFFFFF1`), recovering `textStart` from `moduledata` / `.text` when zeroed (tested on `go1.28-20261102-RC01`).
+3. **Instruction-Level Re-Encoding**:
+   - **x86-64**: Uses `iced-x86` with `get_constant_offsets()` to patch exact `imm32` slots, rejecting narrow `imm8` operands and signed overflow; converts both short `jle` (`7E` → `EB`) and near `jle rel32` (`0F 8E` → `E9 + 90`) branches in place.
+   - **ARM64**: Decodes `MOVZ` and `MOVZ+MOVK` pairs (enforcing exact 16-bit shift alignment for single `MOVZ` sites) plus `CBNZ` and `B.LE` branches.
+4. **Atomic Swap & Rule Revisioning**: Writes and hashes in a staging file before replacing via `MoveFileExW` (Windows) or `rename` (Unix). Each journal records an independent `rules_rev` so CLI or UI releases never emit false rule-upgrade prompts.
+
+> Built-in validation constrains all built-in rules and external `--rules <file.toml>` overrides strictly to the context and rule-truncation sites and numeric bounds listed below.
+
+---
+
+## Presets & Patch Sites
+
+### Built-in Presets
+
+| Preset | Context Compaction Ceiling | Per-File Rule Cap | Aggregate Rules Budget | ARM64 Single `MOVZ` |
+| --- | ---: | ---: | ---: | :---: |
+| Stock | `256,000` | `24,000 B` | `20,000` | — |
+| `balanced` | `512,000` | `256 KiB` | `64K` (`65,536`) | Yes |
+| **`extended` (default)** | **`734,000`** | **`1 MiB`** | **`128K` (`131,072`)** | **Yes** |
+| `max` | `820,000` | `2 MiB` | `192K` (`196,608`) | Yes |
+
+Custom values can be passed directly:
+
+```powershell
+agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget 131072
+```
+
+### Patch Sites (6 Core + 3 Opt-In)
+
+| Rule ID | Go Symbol Suffix | Default / Instruction | Purpose | Scope |
+| --- | --- | --- | --- | :---: |
+| `checkpoint_clamp` | `utils.GetCheckpointConfig` | 3× `256,000` (`0x3E800`) | Raises auto-compaction ceiling (smaller 200K models remain bounded by their native window) | Core |
+| `checkpoint_override_guard` | `config.applyFeatureProviderCheckpointOverrideConfig` | `jne` → `nop; nop` | Bypasses remote checkpoint experiment override | Core |
+| `rule_file_global` | `customizations.(*Manager).readGlobalRules` | `24,000` B | Raises global rule file truncation limit | Core |
+| `rule_file_workspace` | `customizations.(*Manager).parseRuleFile` | `24,000` B | Raises workspace rule file truncation limit | Core |
+| `rules_budget_enforce` | `customizations.(*Manager).computeTruncatedCustomizations` / `applyTruncation` | 2nd `20,000` + `jle → jmp` | Raises aggregate rules token budget & skips remote override (with call-graph fallback) | Core |
+| `rules_budget_report` | `language_server.(*Server).GetTokenBase` | 2nd `20,000` + `jle → jmp` | Aligns reported rules token budget | Core |
+| `workflow_file_limit` | `workflowSpecFromParsed` | `24,000` B | `--workflow-file-bytes` per-workflow markdown cap | Opt-in |
+| `customizations_budget_enforce` | same as `rules_budget_enforce` | 1st `20,000` + `jle → jmp` | `--customizations-budget` skills/workflows/MCP budget | Opt-in |
+| `customizations_budget_report` | `language_server.(*Server).GetTokenBase` | 1st `20,000` + `jle → jmp` | Aligns reported customizations budget | Opt-in |
+
+> `agy` CLI `1.5.24+` also reads `AGY_CLI_AUTO_COMPACT_OVERRIDE` natively (e.g. `734000` or `75%`). `agy-unlock status -v` reports whether it is active.
+
+---
+
+## CLI Reference
+
+Every subcommand accepts `--json`, `-v` / `--verbose` (paths, SHA-256 digests, and disassembly diffs), and `--lang zh|en`.
+
+| Command | Description |
+| --- | --- |
+| `agy-unlock` | Launch the interactive guided menu |
+| `agy-unlock relaunch [--preset <p>] [--restore] [--cdp]` | Close Antigravity, patch or restore, and reopen via shortcut |
+| `agy-unlock status [-v] [--only ide\|cli]` | Show status of Desktop, CLI, sidecar plugin, CDP overlay, and shim |
+| `agy-unlock apply [--preset <p>] [--dry-run] [--force]` | Apply or hot-switch preset (`--dry-run` previews without writing) |
+| `agy-unlock restore [--dry-run] [--use-full-backup]` | Restore exact original vendor-signed binary from undo journal |
+| `agy-unlock plugin install [--auto] [--toast on-change\|always\|off] [--no-badge]` | Install native side panel plugin (`--auto` relaunches once per new build) |
+| `agy-unlock plugin status \| uninstall` | Inspect or remove the plugin and clean injected overlays |
+| `agy-unlock cdp enable \| disable \| status` | Manage `--remote-debugging-port=0` on shortcuts (`127.0.0.1` only) |
+| `agy-unlock shim install \| uninstall \| status` | Install or remove the `<1ms` `agy` CLI shell profile wrapper |
+| `agy-unlock inspect [--disasm <pattern>]` | Deep read-only binary inspection and local constant probe |
+| `agy-unlock watch [--once] [--interval 30]` | Watch for binary updates and re-apply when idle |
+| `agy-unlock service install \| uninstall \| status` | Optional scheduled task (Task Scheduler / launchd / systemd) |
+| `agy-unlock rules export-template \| validate <path>` | Export or validate an external TOML rule pack |
+| `agy-unlock doctor` | Check discovered targets, process locks, codesign, and plugin health |
+
+<details>
+<summary><strong>Exit codes &amp; environment variables</strong></summary>
+
+- `0`: Success
+- `1`: Configuration, I/O, or general error
+- `2`: Rule validation mismatch (zero bytes modified in strict mode)
+- `3`: Target file locked by a running process (run `agy-unlock relaunch`)
+- `6`: Journal integrity check failed or file modified externally (zero bytes modified)
+- `AGY_UNLOCK_HOME`: Override state directory (default `~/.agy-unlock`)
+- `AGY_UNLOCK_GEMINI_CONFIG`: Override plugin config root (default `~/.gemini/config`)
+
+</details>
+
+---
+
+## Platform Verification Matrix
+
+| Target | Prebuilt Release | Verification |
+| --- | :---: | --- |
+| Windows `x86_64` | Yes (`+crt-static`) | **Live-verified** on Desktop `v44.9.1` (`210 MB`) & CLI `v1.5.24` (`241 MB`); 10 hunks / 34 B; `restore` returns `Valid` Authenticode signature |
+| Windows `aarch64` | Yes | Cross-compiled in GitHub Actions |
+| macOS `aarch64` / `x86_64` | Yes | Built in GitHub Actions + covered by synthetic ARM64 / x86-64 tests (includes ad-hoc `codesign`) |
+| Linux `x86_64` / `aarch64` | Yes | Built in GitHub Actions + 19 synthetic ELF64 adversarial tests passing |
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>Does raising the clamp break smaller 200K models?</strong></summary>
+
+No. `utils.GetCheckpointConfig` controls the maximum auto-compaction clamp; each model still caps at its own native window size.
+
+</details>
+
+<details>
+<summary><strong>What happens to the binary code signature?</strong></summary>
+
+Modifying 34 bytes clears the PE Authenticode signature on Windows (on macOS, `agy-unlock` re-signs ad-hoc via `codesign` and preserves a full backup). Running `agy-unlock restore` or `agy-unlock relaunch --restore` reverts every hunk using the `~3.7 KB` undo journal, verifies the SHA-256 against the original digest, and restores the original `Google LLC` signature cleanly.
+
+</details>
+
+<details>
+<summary><strong>What happens when Antigravity auto-updates?</strong></summary>
+
+With `agy-unlock plugin install`, the side panel tab switches to `Repatch` on restart (and displays the in-app **Patch & Restart** bar when CDP is enabled). Pass `--auto` if you prefer one automatic relaunch per new build. If upstream changes make any rule ambiguous, strict validation aborts with zero bytes changed.
+
+</details>
+
+<details>
+<summary><strong>How do I uninstall completely?</strong></summary>
+
+```powershell
+agy-unlock plugin uninstall
+agy-unlock shim uninstall
+agy-unlock cdp disable      # only if you enabled CDP earlier
+agy-unlock relaunch --restore
+```
+
+Then delete `~/.local/bin/agy-unlock` (or `.exe`) and `~/.agy-unlock/`.
+
+</details>
+
+---
 
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE). `Antigravity` is a trademark of Google LLC. `agy-unlock` is an independent open-source project maintained by [WhiteBox](https://github.com/whiteboxlab).

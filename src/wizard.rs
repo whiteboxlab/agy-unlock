@@ -217,6 +217,7 @@ fn do_unlock(force_relaunch: bool) -> Result<()> {
             no_start: false,
             quiet: false,
             force: false,
+            restore: false,
         })?;
         if out.mode == "detached" {
             println!(
@@ -306,6 +307,7 @@ fn apply_list(paths: &[PathBuf], profile: &PatchProfile) -> Result<()> {
                 no_start: false,
                 quiet: false,
                 force: false,
+                restore: false,
             })?;
             println!(
                 "  {} {}",
@@ -332,13 +334,13 @@ fn apply_list(paths: &[PathBuf], profile: &PatchProfile) -> Result<()> {
 
 fn do_enable_auto_heal() -> Result<()> {
     if is_zh() {
-        println!("\n更新重启后的触发方式：");
-        println!("  [1] 弹窗确认（推荐） — 点「是」后 3 秒补完自动重开");
-        println!("  [2] 全自动           — 每次更新重启后直接自动补完重开（同版本最多 1 次）");
+        println!("\n更新重启后的触发方式（全部在 Antigravity 窗口内展示，零系统弹窗）：");
+        println!("  [1] 窗口内提醒（推荐） — 右侧面板 / 浮层提示「续补并重启」");
+        println!("  [2] 全自动             — 每次更新重启后自动补完重开（同版本最多 1 次）");
     } else {
-        println!("\nMode when Antigravity restarts after an update:");
-        println!("  [1] Prompt (recommended) — click Yes to repatch & reopen (~3s)");
-        println!("  [2] Automatic            — repatch & reopen once per new build");
+        println!("\nMode when Antigravity restarts after an update (in-app only, zero OS popups):");
+        println!("  [1] In-app prompt (recommended) — side panel / bar with 1-click Patch & Restart");
+        println!("  [2] Automatic                   — repatch & reopen once per new build");
     }
     let ans = prompt(t("模式 [默认 1]: ", "Mode [1]: "))?;
     let mode = if ans == "2" {
@@ -347,31 +349,31 @@ fn do_enable_auto_heal() -> Result<()> {
         GuardMode::Prompt
     };
     if is_zh() {
-        println!("\n生效后的桌面轻提示（静音、不抢焦点、几秒自动消失）：");
+        println!("\n窗口内轻提示策略（开启 CDP 时在右下角自动淡出，不抢焦点）：");
         println!("  [1] 仅新解锁/更新后首次提示（推荐，不刷屏）");
-        println!("  [2] 每次打开 Antigravity 都轻提示");
+        println!("  [2] 每次启动都轻提示");
         println!("  [3] 关闭轻提示");
     } else {
-        println!("\nSilent desktop toast confirming active limits:");
+        println!("\nIn-app toast policy (when local CDP is enabled; auto-dismisses softly):");
         println!("  [1] On change only (recommended, no daily spam)");
         println!("  [2] Every launch");
         println!("  [3] Off");
     }
     let n_ans = prompt(t("轻提示 [默认 1]: ", "Toast [1]: "))?;
-    let notify_policy = match n_ans.as_str() {
-        "2" => crate::notify::NotifyPolicy::Always,
-        "3" => crate::notify::NotifyPolicy::Off,
-        _ => crate::notify::NotifyPolicy::OnChange,
+    let toast_policy = match n_ans.as_str() {
+        "2" => plugin::ToastPolicy::Always,
+        "3" => plugin::ToastPolicy::Off,
+        _ => plugin::ToastPolicy::OnChange,
     };
-    let ps = plugin::install(mode, notify_policy, None, false)?;
+    let ps = plugin::install(mode, toast_policy, true, None)?;
     println!(
         "\n  {} {}（{}）",
         "✓".green().bold(),
-        t("桌面端重启自检插件已开启", "Desktop startup guard plugin installed").green(),
+        t("Antigravity 应用内侧栏插件已开启", "In-app Antigravity side panel plugin installed").green(),
         if ps.mode == GuardMode::Auto {
             t("全自动", "auto")
         } else {
-            t("弹窗确认", "prompt")
+            t("应用内提醒", "in-app prompt")
         }
     );
     if ps.preserve_cdp {
@@ -379,8 +381,18 @@ fn do_enable_auto_heal() -> Result<()> {
             "  {} {}",
             "·".dimmed(),
             t(
-                "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）",
-                "Auto-preserving --remote-debugging-port=0 (agy-capsule compatible)"
+                "已自动保留 --remote-debugging-port=0（支持窗口内轻提示与底栏胶囊，兼容 agy-capsule）",
+                "Auto-preserving --remote-debugging-port=0 (in-app toast & footer pill active)"
+            )
+            .dimmed()
+        );
+    } else {
+        println!(
+            "  {} {}",
+            "·".dimmed(),
+            t(
+                "右侧原生面板开箱即用；如需底栏 734K 胶囊与右下角轻提示，运行 agy-unlock cdp enable",
+                "Native side panel works immediately; run `agy-unlock cdp enable` for toast & footer pill"
             )
             .dimmed()
         );
