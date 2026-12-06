@@ -87,11 +87,15 @@ agy-unlock restore
 - **桌面端（原生 Sidecar 插件，0 常驻内存）**：装在 `~/.gemini/config/plugins/agy-unlock/`，客户端更新不会被删；每次点「更新并重启」打开新版后自动触发一次，跑完即退：
 
 ```bash
-# 弹窗确认模式（推荐）：更新重启后弹窗点「是」，3 秒补完自动重开
+# 弹窗确认模式（推荐）：更新重启后弹窗点「是」，3 秒补完自动重开；首次/变更时弹静音桌面轻提示确认生效上限
 agy-unlock plugin install
 
 # 全自动模式：更新重启后自动补完重开一次（按 SHA-256 防重启死循环）
 agy-unlock plugin install --auto
+
+# 轻提示策略：on-change（默认，不刷屏）/ always（每次启动）/ off（关闭）
+agy-unlock plugin install --notify always
+agy-unlock plugin notify-test
 
 # 查看 / 卸载插件
 agy-unlock plugin status

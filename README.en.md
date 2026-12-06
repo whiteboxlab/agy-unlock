@@ -65,9 +65,11 @@ agy-unlock apply --dry-run -v
 # Bit-exact restore of original vendor-signed binary
 agy-unlock restore
 
-# Native startup plugin — catches in-app "Update & Restart" (zero idle RAM)
-agy-unlock plugin install          # native Yes/No dialog on updated build (recommended)
-agy-unlock plugin install --auto   # auto-relaunch once per new binary SHA-256
+# Native startup plugin — catches "Update & Restart" & shows silent desktop toast confirming active limits
+agy-unlock plugin install                 # native Yes/No dialog on updated build + on-change toast (recommended)
+agy-unlock plugin install --auto          # auto-relaunch once per new binary SHA-256
+agy-unlock plugin install --notify always # toast policy: on-change (default) | always | off
+agy-unlock plugin notify-test             # preview the silent OS toast
 agy-unlock plugin uninstall
 
 # Lightweight `agy` CLI shell shim (<1ms size+mtime check before launching agy)

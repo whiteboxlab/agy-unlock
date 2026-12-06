@@ -964,11 +964,17 @@ fn plugin_install_merges_config_json_nondestructively_and_uninstall_cleans_up() 
         let prev = std::env::var_os("AGY_UNLOCK_GEMINI_CONFIG");
         std::env::set_var("AGY_UNLOCK_GEMINI_CONFIG", &cfg_dir);
 
-        let st = agy_unlock::plugin::install(agy_unlock::plugin::GuardMode::Auto, Some(true), false)
-            .unwrap();
+        let st = agy_unlock::plugin::install(
+            agy_unlock::plugin::GuardMode::Auto,
+            agy_unlock::notify::NotifyPolicy::OnChange,
+            Some(true),
+            false,
+        )
+        .unwrap();
         assert!(st.installed);
         assert!(st.enabled_in_config);
         assert_eq!(st.mode, agy_unlock::plugin::GuardMode::Auto);
+        assert_eq!(st.notify_policy, agy_unlock::notify::NotifyPolicy::OnChange);
         assert!(st.preserve_cdp);
         assert!(cfg_dir.join("plugins/agy-unlock/plugin.json").is_file());
         assert!(cfg_dir
@@ -1038,4 +1044,26 @@ fn i18n_profile_formatting_is_concise() {
         agy_unlock::i18n::fmt_profile_brief(&Preset::Extended.to_profile()),
         "context 734K · rule file 1 MiB · rules budget 128K"
     );
+}
+
+#[test]
+fn notify_policy_deduplicates_on_change_and_utf16_truncation_never_splits_surrogate() {
+    use agy_unlock::notify::NotifyPolicy;
+    use agy_unlock::plugin::should_notify_active;
+
+    assert!(should_notify_active(NotifyPolicy::OnChange, None, "sha_a"));
+    assert!(!should_notify_active(NotifyPolicy::OnChange, Some("sha_a"), "sha_a"));
+    assert!(should_notify_active(NotifyPolicy::OnChange, Some("sha_a"), "sha_b"));
+    assert!(should_notify_active(NotifyPolicy::Always, Some("sha_a"), "sha_a"));
+    assert!(!should_notify_active(NotifyPolicy::Off, None, "sha_a"));
+
+    #[cfg(windows)]
+    {
+        // Buffer fits only 2 UTF-16 units + NUL; a BMP char + 2-unit emoji must NOT leave a lone high surrogate!
+        let mut buf = [0xFFFFu16; 3];
+        agy_unlock::notify::copy_utf16_z(&mut buf, "A🚀B");
+        assert_eq!(buf[0], b'A' as u16);
+        assert_eq!(buf[1], 0);
+        assert_eq!(buf[2], 0);
+    }
 }

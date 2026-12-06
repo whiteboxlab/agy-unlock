@@ -346,7 +346,24 @@ fn do_enable_auto_heal() -> Result<()> {
     } else {
         GuardMode::Prompt
     };
-    let ps = plugin::install(mode, None, false)?;
+    if is_zh() {
+        println!("\n生效后的桌面轻提示（静音、不抢焦点、几秒自动消失）：");
+        println!("  [1] 仅新解锁/更新后首次提示（推荐，不刷屏）");
+        println!("  [2] 每次打开 Antigravity 都轻提示");
+        println!("  [3] 关闭轻提示");
+    } else {
+        println!("\nSilent desktop toast confirming active limits:");
+        println!("  [1] On change only (recommended, no daily spam)");
+        println!("  [2] Every launch");
+        println!("  [3] Off");
+    }
+    let n_ans = prompt(t("轻提示 [默认 1]: ", "Toast [1]: "))?;
+    let notify_policy = match n_ans.as_str() {
+        "2" => crate::notify::NotifyPolicy::Always,
+        "3" => crate::notify::NotifyPolicy::Off,
+        _ => crate::notify::NotifyPolicy::OnChange,
+    };
+    let ps = plugin::install(mode, notify_policy, None, false)?;
     println!(
         "\n  {} {}（{}）",
         "✓".green().bold(),

@@ -3,6 +3,7 @@ use crate::engine::{self, ApplyOptions, PatchState};
 use crate::error::{Result, UnlockError};
 use crate::i18n;
 use crate::journal;
+use crate::notify::{self, NotifyPolicy};
 use crate::relaunch;
 use crate::rules;
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,7 @@ pub struct PluginStatus {
     pub installed: bool,
     pub enabled_in_config: bool,
     pub mode: GuardMode,
+    pub notify_policy: NotifyPolicy,
     pub preserve_cdp: bool,
     pub plugin_dir: String,
     pub executable: Option<String>,
@@ -51,6 +53,7 @@ pub struct PluginStatus {
 pub struct StartupResult {
     pub action: String,
     pub cli_action: Option<String>,
+    pub toast_sent: bool,
     pub detail: String,
 }
 
@@ -73,7 +76,12 @@ pub fn plugin_dir() -> Result<PathBuf> {
     Ok(gemini_config_dir()?.join("plugins").join(PLUGIN_NAME))
 }
 
-pub fn install(mode: GuardMode, preserve_cdp: Option<bool>, include_stock: bool) -> Result<PluginStatus> {
+pub fn install(
+    mode: GuardMode,
+    notify_policy: NotifyPolicy,
+    preserve_cdp: Option<bool>,
+    include_stock: bool,
+) -> Result<PluginStatus> {
     let exe = std::env::current_exe()
         .map_err(|e| UnlockError::Service(format!("cannot locate current executable: {e}")))?;
     let cfg_dir = gemini_config_dir()?;
@@ -115,6 +123,7 @@ pub fn install(mode: GuardMode, preserve_cdp: Option<bool>, include_stock: bool)
     let cdp = preserve_cdp.unwrap_or_else(relaunch::detect_cdp_active);
     let mut st = journal::load_state()?;
     st.guard_mode = mode;
+    st.notify_policy = notify_policy;
     st.preserve_cdp = cdp;
     journal::save_state(&st)?;
 
@@ -122,6 +131,7 @@ pub fn install(mode: GuardMode, preserve_cdp: Option<bool>, include_stock: bool)
         installed: true,
         enabled_in_config: true,
         mode,
+        notify_policy,
         preserve_cdp: cdp,
         plugin_dir: pdir.to_string_lossy().into_owned(),
         executable: Some(exe.to_string_lossy().into_owned()),
@@ -140,6 +150,7 @@ pub fn uninstall() -> Result<PluginStatus> {
         installed: false,
         enabled_in_config: false,
         mode: st.guard_mode,
+        notify_policy: st.notify_policy,
         preserve_cdp: st.preserve_cdp,
         plugin_dir: pdir.to_string_lossy().into_owned(),
         executable: None,
@@ -165,10 +176,34 @@ pub fn status() -> Result<PluginStatus> {
         installed,
         enabled_in_config,
         mode: st.guard_mode,
+        notify_policy: st.notify_policy,
         preserve_cdp: st.preserve_cdp,
         plugin_dir: pdir.to_string_lossy().into_owned(),
         executable,
     })
+}
+
+/// Emit a sample silent toast showing the user's current active/saved limits.
+pub fn send_test_toast() -> bool {
+    let st = journal::load_state().unwrap_or_default();
+    let prof = st.saved_profile.unwrap_or_default();
+    let brief = i18n::fmt_profile_brief(&prof);
+    let title = i18n::t("agy-unlock 已生效", "agy-unlock active");
+    let body = if i18n::is_zh() {
+        format!("{brief}（测试提示，几秒后自动消失）")
+    } else {
+        format!("{brief} (test notification)")
+    };
+    notify::show_toast(title, &body)
+}
+
+/// Decide whether `on-startup` should display the active-patch toast for `cur_sha`.
+pub fn should_notify_active(policy: NotifyPolicy, last_notified: Option<&str>, cur_sha: &str) -> bool {
+    match policy {
+        NotifyPolicy::Off => false,
+        NotifyPolicy::Always => true,
+        NotifyPolicy::OnChange => last_notified != Some(cur_sha),
+    }
 }
 
 /// Entrypoint run once by Antigravity's native sidecar host right after every launch / Update & Restart.
@@ -218,6 +253,7 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
         return Ok(StartupResult {
             action: "no-ide".into(),
             cli_action,
+            toast_sent: false,
             detail: "Antigravity Desktop binary not found".into(),
         });
     };
@@ -234,9 +270,44 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
 
     if !needs_patch {
         let _ = journal::clear_pending(&ide.path);
+        let mut toast_sent = false;
+        if let Some(ref active_jr) = jr {
+            if active_jr.patched_sha256 == cur_sha
+                && should_notify_active(
+                    state.notify_policy,
+                    state.last_notified_patched_sha256.as_deref(),
+                    &cur_sha,
+                )
+            {
+                let brief = i18n::fmt_profile_brief(&active_jr.profile);
+                let ver_tag = ide
+                    .version_hint
+                    .as_deref()
+                    .map(|v| format!(" (v{v})"))
+                    .unwrap_or_default();
+                let title = i18n::t("agy-unlock 已生效", "agy-unlock active");
+                let body = if cli_action.as_deref().map_or(false, |s| s == "patched" || s == "repatched") {
+                    if i18n::is_zh() {
+                        format!("{brief}{ver_tag} · agy CLI 也已同步更新")
+                    } else {
+                        format!("{brief}{ver_tag} · agy CLI updated too")
+                    }
+                } else {
+                    format!("{brief}{ver_tag}")
+                };
+                if !no_ui {
+                    toast_sent = notify::show_toast(title, &body);
+                }
+                if toast_sent || no_ui {
+                    state.last_notified_patched_sha256 = Some(cur_sha.clone());
+                    let _ = journal::save_state(&state);
+                }
+            }
+        }
         return Ok(StartupResult {
             action: "up-to-date".into(),
             cli_action,
+            toast_sent,
             detail: "Antigravity Desktop patch is active".into(),
         });
     }
@@ -266,6 +337,7 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
         return Ok(StartupResult {
             action: "drift-skipped".into(),
             cli_action,
+            toast_sent: false,
             detail: err.to_string(),
         });
     }
@@ -276,6 +348,7 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
         return Ok(StartupResult {
             action: "cooldown-skip".into(),
             cli_action,
+            toast_sent: false,
             detail: "already attempted relaunch for this binary SHA-256; run `agy-unlock relaunch` manually".into(),
         });
     }
@@ -301,6 +374,7 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
             Ok(StartupResult {
                 action: "auto-relaunch-spawned".into(),
                 cli_action,
+                toast_sent: false,
                 detail: "new build detected; detached relaunch worker started".into(),
             })
         }
@@ -310,6 +384,7 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
                 return Ok(StartupResult {
                     action: "needs-repatch".into(),
                     cli_action,
+                    toast_sent: false,
                     detail: "new build detected (no-ui mode)".into(),
                 });
             }
@@ -338,12 +413,14 @@ pub fn run_on_startup(include_stock: bool, no_ui: bool) -> Result<StartupResult>
                 Ok(StartupResult {
                     action: "user-approved-relaunch".into(),
                     cli_action,
+                    toast_sent: false,
                     detail: "user approved; detached relaunch worker started".into(),
                 })
             } else {
                 Ok(StartupResult {
                     action: "user-deferred".into(),
                     cli_action,
+                    toast_sent: false,
                     detail: "user chose to defer; queued as pending".into(),
                 })
             }

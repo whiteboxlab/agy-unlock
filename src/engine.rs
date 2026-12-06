@@ -52,6 +52,8 @@ pub struct TargetStatus {
     pub state: PatchState,
     pub slices: Vec<SliceSummary>,
     pub active_profile: Option<PatchProfile>,
+    pub patch_tool_version: Option<String>,
+    pub patch_upgrade_available: bool,
     pub applied_rules: Vec<String>,
     pub skipped_rules: Vec<String>,
     pub journal_hunk_count: usize,
@@ -179,52 +181,66 @@ pub fn inspect_status(
     drop(f);
 
     let j = journal::load_journal(path)?;
-    let (state, active_profile, applied_rules, skipped_rules, journal_hunk_count, codesigned, has_full_backup) =
-        match j {
-            None => (PatchState::Stock, None, vec![], vec![], 0, false, false),
-            Some(ref jr) if jr.patched_sha256 == sha256 => {
-                let st = if jr.partial {
-                    PatchState::PatchedPartial
-                } else {
-                    PatchState::Patched
-                };
-                let has_bak = jr
-                    .full_backup_path
+    let (
+        state,
+        active_profile,
+        patch_tool_version,
+        patch_upgrade_available,
+        applied_rules,
+        skipped_rules,
+        journal_hunk_count,
+        codesigned,
+        has_full_backup,
+    ) = match j {
+        None => (PatchState::Stock, None, None, false, vec![], vec![], 0, false, false),
+        Some(ref jr) if jr.patched_sha256 == sha256 => {
+            let st = if jr.partial {
+                PatchState::PatchedPartial
+            } else {
+                PatchState::Patched
+            };
+            let has_bak = jr
+                .full_backup_path
+                .as_deref()
+                .map_or(false, |p| Path::new(p).exists());
+            let upgrade_avail = jr.tool_version.as_deref() != Some(env!("CARGO_PKG_VERSION"));
+            (
+                st,
+                Some(jr.profile.clone()),
+                jr.tool_version.clone(),
+                upgrade_avail,
+                jr.applied_rules.clone(),
+                jr.skipped_rules.clone(),
+                jr.hunks.len(),
+                jr.codesigned,
+                has_bak,
+            )
+        }
+        Some(ref jr) if jr.original_sha256 == sha256 => {
+            (PatchState::Stock, None, None, false, vec![], vec![], 0, false, false)
+        }
+        Some(ref jr) => {
+            // Binary changed on disk after we patched it (almost always an auto-update).
+            let st = if meta.len() != jr.original_size || slices_raw.iter().any(|s| s.has_code_signature) {
+                PatchState::UpdatedNeedsRepatch
+            } else {
+                PatchState::ModifiedExternally
+            };
+            (
+                st,
+                Some(jr.profile.clone()),
+                jr.tool_version.clone(),
+                false,
+                vec![],
+                vec![],
+                jr.hunks.len(),
+                jr.codesigned,
+                jr.full_backup_path
                     .as_deref()
-                    .map_or(false, |p| Path::new(p).exists());
-                (
-                    st,
-                    Some(jr.profile.clone()),
-                    jr.applied_rules.clone(),
-                    jr.skipped_rules.clone(),
-                    jr.hunks.len(),
-                    jr.codesigned,
-                    has_bak,
-                )
-            }
-            Some(ref jr) if jr.original_sha256 == sha256 => {
-                (PatchState::Stock, None, vec![], vec![], 0, false, false)
-            }
-            Some(ref jr) => {
-                // Binary changed on disk after we patched it (almost always an auto-update).
-                let st = if meta.len() != jr.original_size || slices_raw.iter().any(|s| s.has_code_signature) {
-                    PatchState::UpdatedNeedsRepatch
-                } else {
-                    PatchState::ModifiedExternally
-                };
-                (
-                    st,
-                    Some(jr.profile.clone()),
-                    vec![],
-                    vec![],
-                    jr.hunks.len(),
-                    jr.codesigned,
-                    jr.full_backup_path
-                        .as_deref()
-                        .map_or(false, |p| Path::new(p).exists()),
-                )
-            }
-        };
+                    .map_or(false, |p| Path::new(p).exists()),
+            )
+        }
+    };
 
     let pending = journal::get_pending(path)?;
     let blocking_processes = process::find_locking_processes(path);
@@ -246,6 +262,8 @@ pub fn inspect_status(
         state,
         slices,
         active_profile,
+        patch_tool_version,
+        patch_upgrade_available,
         applied_rules,
         skipped_rules,
         journal_hunk_count,

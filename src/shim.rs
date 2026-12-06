@@ -161,7 +161,8 @@ function agy {{\n\
     $__cur = \"$($__fi.Length):$($__fi.LastWriteTimeUtc.Ticks)\"\n\
     $__sf = '{stamp}'\n\
     if (-not (Test-Path $__sf) -or ([IO.File]::ReadAllText($__sf).Trim() -ne $__cur)) {{\n\
-        & '{unlock}' watch --only cli --once --quiet --settle-ms 0 2>$null\n\
+        $__out = & '{unlock}' watch --only cli --once --settle-ms 0 2>$null\n\
+        if ($__out -match '^\\[(patched|repatched)\\]') {{ [Console]::Error.WriteLine(\"[agy-unlock] agy updated -> patch re-applied\") }}\n\
         $__fi.Refresh()\n\
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($__sf)) | Out-Null\n\
         [IO.File]::WriteAllText($__sf, \"$($__fi.Length):$($__fi.LastWriteTimeUtc.Ticks)\")\n\
@@ -187,7 +188,10 @@ agy() {{\n\
     local __sf='{stamp}'\n\
     local __cur=\"$(stat -c '%s:%Y' \"$__bin\" 2>/dev/null || stat -f '%z:%m' \"$__bin\" 2>/dev/null)\"\n\
     if [ ! -f \"$__sf\" ] || [ \"$(cat \"$__sf\" 2>/dev/null)\" != \"$__cur\" ]; then\n\
-        '{unlock}' watch --only cli --once --quiet --settle-ms 0 2>/dev/null || true\n\
+        local __out=\"$('{unlock}' watch --only cli --once --settle-ms 0 2>/dev/null || true)\"\n\
+        case \"$__out\" in\n\
+          *'[patched]'*|*'[repatched]'*) printf '[agy-unlock] agy updated -> patch re-applied\\n' >&2 ;;\n\
+        esac\n\
         mkdir -p \"$(dirname \"$__sf\")\"\n\
         printf '%s' \"$(stat -c '%s:%Y' \"$__bin\" 2>/dev/null || stat -f '%z:%m' \"$__bin\" 2>/dev/null)\" > \"$__sf\"\n\
     fi\n\

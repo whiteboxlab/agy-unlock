@@ -1,5 +1,6 @@
 use crate::discovery::TargetKind;
 use crate::i18n::Lang;
+use crate::notify::NotifyPolicy;
 use crate::rules::{PatchProfile, Preset};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -393,6 +394,23 @@ pub enum Commands {
     },
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum NotifyArg {
+    OnChange,
+    Always,
+    Off,
+}
+
+impl From<NotifyArg> for NotifyPolicy {
+    fn from(v: NotifyArg) -> Self {
+        match v {
+            NotifyArg::OnChange => NotifyPolicy::OnChange,
+            NotifyArg::Always => NotifyPolicy::Always,
+            NotifyArg::Off => NotifyPolicy::Off,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub enum PluginAction {
     /// Install native sidecar plugin (survives updates; triggers right after Update & Restart)
@@ -400,6 +418,10 @@ pub enum PluginAction {
         /// Automatically restart and re-patch once per new build without asking
         #[arg(long)]
         auto: bool,
+
+        /// Silent OS toast policy when Antigravity starts patched (`on-change` [default], `always`, `off`)
+        #[arg(long, value_enum, default_value_t = NotifyArg::OnChange)]
+        notify: NotifyArg,
 
         /// Keep `--remote-debugging-port=0` when reopening (auto-detected if agy-capsule exists)
         #[arg(long)]
@@ -417,6 +439,8 @@ pub enum PluginAction {
     Uninstall,
     /// Show whether the startup plugin is installed and enabled
     Status,
+    /// Send a sample silent OS toast notification to preview what users see
+    NotifyTest,
 }
 
 #[derive(Debug, Subcommand)]

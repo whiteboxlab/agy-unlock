@@ -8,6 +8,7 @@ pub mod error;
 pub mod gopclntab;
 pub mod i18n;
 pub mod journal;
+pub mod notify;
 pub mod plugin;
 pub mod process;
 pub mod relaunch;

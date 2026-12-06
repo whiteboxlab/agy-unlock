@@ -139,10 +139,16 @@ fn dispatch(cli: Cli) -> Result<()> {
                     } else {
                         t(" [运行中]", " [running]").yellow().to_string()
                     };
-                    println!("{icon} {name}{ver}  {badge}{limits}{lock}");
+                    let upg = if r.patch_upgrade_available {
+                        t(" [有规则更新]", " [rule update]").cyan().to_string()
+                    } else {
+                        String::new()
+                    };
+                    println!("{icon} {name}{ver}  {badge}{limits}{upg}{lock}");
                 }
                 let p_on = pstat.as_ref().map_or(false, |s| s.installed && s.enabled_in_config);
                 let s_on = sstat.as_ref().map_or(false, |s| s.installed);
+                let any_upgrade = rows.iter().any(|r| r.patch_upgrade_available);
                 println!();
                 if is_zh() {
                     println!(
@@ -150,10 +156,10 @@ fn dispatch(cli: Cli) -> Result<()> {
                         if p_on { "已开启".green() } else { "未开启".dimmed() },
                         if s_on { "已开启".green() } else { "未开启".dimmed() }
                     );
-                    if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) {
-                        println!("{} 运行 {}（自动关 IDE 补丁并重开）", "下一步：".bold(), "agy-unlock relaunch".cyan());
+                    if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) || any_upgrade {
+                        println!("{} 运行 {}（自动关 IDE 更新补丁并重开）", "下一步：".bold(), "agy-unlock relaunch".cyan());
                     } else if !p_on {
-                        println!("{} 运行 {} 开启「更新重启自动检测」", "建议：".bold(), "agy-unlock plugin install".cyan());
+                        println!("{} 运行 {} 开启「更新重启自动检测 + 生效轻提示」", "建议：".bold(), "agy-unlock plugin install".cyan());
                     }
                     println!("{}", "提示：加 -v 查看路径、SHA-256 与进程详情；无参数运行进入引导菜单。".dimmed());
                 } else {
@@ -162,10 +168,10 @@ fn dispatch(cli: Cli) -> Result<()> {
                         if p_on { "enabled".green() } else { "off".dimmed() },
                         if s_on { "enabled".green() } else { "off".dimmed() }
                     );
-                    if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) {
-                        println!("{} run {} to close, patch, and reopen Antigravity", "Next:".bold(), "agy-unlock relaunch".cyan());
+                    if rows.iter().any(|r| matches!(r.state, PatchState::Stock | PatchState::UpdatedNeedsRepatch)) || any_upgrade {
+                        println!("{} run {} to close, update patch, and reopen Antigravity", "Next:".bold(), "agy-unlock relaunch".cyan());
                     } else if !p_on {
-                        println!("{} run {} to detect Update & Restart automatically", "Tip:".bold(), "agy-unlock plugin install".cyan());
+                        println!("{} run {} for Update & Restart guard + silent toast", "Tip:".bold(), "agy-unlock plugin install".cyan());
                     }
                     println!("{}", "Add -v for paths, SHA-256, and PIDs. Run with no args for the menu.".dimmed());
                 }
@@ -528,61 +534,80 @@ fn dispatch(cli: Cli) -> Result<()> {
             }
         }
 
-        Commands::Plugin { action } => {
-            let st = match action {
-                PluginAction::Install {
-                    auto,
-                    cdp,
-                    no_cdp,
-                    include_stock,
-                } => {
-                    let mode = if auto { GuardMode::Auto } else { GuardMode::Prompt };
-                    let cdp_opt = if cdp {
-                        Some(true)
-                    } else if no_cdp {
-                        Some(false)
-                    } else {
-                        None
-                    };
-                    plugin::install(mode, cdp_opt, include_stock)?
-                }
-                PluginAction::Uninstall => plugin::uninstall()?,
-                PluginAction::Status => plugin::status()?,
-            };
-            if json {
-                print_json(&serde_json::json!({ "ok": true, "plugin": st }))?;
-            } else if st.installed && st.enabled_in_config {
-                let m = if st.mode == GuardMode::Auto {
-                    t("全自动", "auto")
+        Commands::Plugin { action } => match action {
+            PluginAction::NotifyTest => {
+                let ok = plugin::send_test_toast();
+                if json {
+                    print_json(&serde_json::json!({ "ok": ok }))?;
+                } else if ok {
+                    println!("{} {}", "✓".green().bold(), t("已发送静音系统轻提示。", "Sent silent desktop toast."));
                 } else {
-                    t("弹窗确认", "prompt")
-                };
-                if is_zh() {
-                    println!("{} 重启自检插件已开启（模式：{m}）", "✓".green().bold());
-                    println!("  以后在 Antigravity 里点「更新并重启」，重启后会自动检测并 3 秒续补（0 常驻内存）。");
-                    if st.preserve_cdp {
-                        println!("  {}", "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）。".dimmed());
-                    }
-                    println!("  {}", "卸载：agy-unlock plugin uninstall".dimmed());
-                } else {
-                    println!("{} Startup guard plugin enabled (mode: {m}).", "✓".green().bold());
-                    println!("  Runs once after every launch / Update & Restart (zero idle RAM).");
-                    println!("  {}", "Remove: agy-unlock plugin uninstall".dimmed());
+                    println!("{} {}", "!".yellow().bold(), t("当前无图形桌面环境，未能显示系统通知。", "Could not dispatch desktop toast (headless session?)."));
                 }
-                if verbose {
-                    println!("  dir: {}", st.plugin_dir);
-                }
-            } else {
-                println!(
-                    "{} {}",
-                    "·".dimmed(),
-                    t(
-                        "重启自检插件未安装（开启：agy-unlock plugin install）",
-                        "Startup guard plugin not installed (enable: agy-unlock plugin install)"
-                    )
-                );
             }
-        }
+            other => {
+                let st = match other {
+                    PluginAction::Install {
+                        auto,
+                        notify,
+                        cdp,
+                        no_cdp,
+                        include_stock,
+                    } => {
+                        let mode = if auto { GuardMode::Auto } else { GuardMode::Prompt };
+                        let cdp_opt = if cdp {
+                            Some(true)
+                        } else if no_cdp {
+                            Some(false)
+                        } else {
+                            None
+                        };
+                        plugin::install(mode, notify.into(), cdp_opt, include_stock)?
+                    }
+                    PluginAction::Uninstall => plugin::uninstall()?,
+                    PluginAction::Status => plugin::status()?,
+                    PluginAction::NotifyTest => unreachable!(),
+                };
+                if json {
+                    print_json(&serde_json::json!({ "ok": true, "plugin": st }))?;
+                } else if st.installed && st.enabled_in_config {
+                    let m = if st.mode == GuardMode::Auto {
+                        t("全自动", "auto")
+                    } else {
+                        t("弹窗确认", "prompt")
+                    };
+                    let np = match st.notify_policy {
+                        agy_unlock::notify::NotifyPolicy::OnChange => t("首次/变更时轻提示", "on-change"),
+                        agy_unlock::notify::NotifyPolicy::Always => t("每次启动轻提示", "always"),
+                        agy_unlock::notify::NotifyPolicy::Off => t("关闭轻提示", "off"),
+                    };
+                    if is_zh() {
+                        println!("{} 重启自检插件已开启（模式：{m} · 通知：{np}）", "✓".green().bold());
+                        println!("  首次解锁或更新重启后，桌面右下角会弹出静音轻提示确认生效上限（0 常驻内存）。");
+                        if st.preserve_cdp {
+                            println!("  {}", "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）。".dimmed());
+                        }
+                        println!("  {}", "试弹通知：agy-unlock plugin notify-test  ·  卸载：agy-unlock plugin uninstall".dimmed());
+                    } else {
+                        println!("{} Startup guard plugin enabled (mode: {m} · toast: {np}).", "✓".green().bold());
+                        println!("  Shows a silent OS toast confirming active limits on new/updated builds (zero idle RAM).");
+                        println!("  {}", "Preview: agy-unlock plugin notify-test  ·  Remove: agy-unlock plugin uninstall".dimmed());
+                    }
+                    if verbose {
+                        println!("  dir: {}", st.plugin_dir);
+                    }
+                } else {
+                    println!(
+                        "{} {}",
+                        "·".dimmed(),
+                        t(
+                            "重启自检插件未安装（开启：agy-unlock plugin install）",
+                            "Startup guard plugin not installed (enable: agy-unlock plugin install)"
+                        )
+                    );
+                }
+            }
+        },
 
         Commands::Shim { action } => {
             let st = match action {
