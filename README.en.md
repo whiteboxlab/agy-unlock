@@ -138,7 +138,7 @@ agy-unlock cdp enable
 
 Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.gemini/config/plugins/agy-unlock/` and merges `~/.gemini/config/config.json` without disturbing other plugins.
 
-1. **Native Side Panel (works out of the box, no CDP required)**: Runs on `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` with `X-Sidecar-Token` verification. Shows proportional stock-vs-unlocked capacity bars, preset picker with collapsible custom fields, Desktop & CLI status rows, automation switches, and two-step restore.
+1. **Native Side Panel (works out of the box, no CDP required)**: Runs on `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` with `X-Sidecar-Token` verification. Clean borderless monochrome layout adapting to dark and light themes: three active limits (`734K / 1 MiB / 128K`), preset picker with collapsible custom inputs, target status, switches, and two-step restore.
 2. **Optional Loopback CDP Overlays (`agy-unlock cdp enable`)**: When Antigravity exposes `DevToolsActivePort` (`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`), a pure-Rust WebSocket client injects Shadow-DOM-isolated elements inside the window (revert anytime with `agy-unlock cdp disable`):
    - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`on-change` default, or `always` / `off`).
    - **Update Action Bar**: Appears inside the window after an upstream update with a one-click **Patch & Restart** button.

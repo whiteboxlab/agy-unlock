@@ -142,7 +142,7 @@ agy-unlock cdp enable
 
 `agy-unlock plugin install` 会把插件清单与 `logo.svg` 写入 `~/.gemini/config/plugins/agy-unlock/`，无损合并 `~/.gemini/config/config.json`（保留其余插件与配置项）。整套界面运行在 Antigravity 窗口内部，包含两层：
 
-1. **原生侧栏面板（开箱即用，无需 CDP）**：由 `agy-unlock sidecar` 在 `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` 提供服务并校验 `X-Sidecar-Token`。面板通过官方 `theme-change` CSS 变量自动适配暗色/浅色主题，展示三项容量对比刻度条、档位预设、桌面端与 CLI 状态、自愈开关与两步确认还原。
+1. **原生侧栏面板（开箱即用，无需 CDP）**：由 `agy-unlock sidecar` 在 `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` 提供服务并校验 `X-Sidecar-Token`。面板通过官方 `theme-change` CSS 变量自动适配暗色/浅色主题，无框单色极简排版，直出三项生效上限（`734K / 1 MiB / 128K`）、档位切换、客户端状态、设置开关与两步确认还原。
 2. **可选本机 CDP 浮层（`agy-unlock cdp enable`）**：当 Antigravity 暴露本机 `DevToolsActivePort`（`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`）时，自动通过纯 Rust WebSocket 注入 Shadow DOM 隔离的轻量提示，随时可用 `agy-unlock cdp disable` 撤回：
    - **生效轻提示 Toast**：右下角短暂淡出（默认 `on-change` 仅首次解锁或版本更新后提示，可切 `always` / `off`）。
    - **更新操作条**：检测到 Antigravity 自动更新覆盖后在右下角出现，点一下「续补并重启」即可在后台完成重打并重开。
