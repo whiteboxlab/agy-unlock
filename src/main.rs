@@ -142,6 +142,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             kill,
             rules: rules_path,
             no_save_profile,
+            force,
         } => {
             let prof = profile.into_profile();
             prof.validate()?;
@@ -154,6 +155,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 defer_if_locked: defer,
                 kill_blockers: kill,
                 force_kill_self: false,
+                force,
             };
 
             let mut outcomes = Vec::with_capacity(targets.len());

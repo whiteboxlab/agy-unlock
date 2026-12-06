@@ -140,6 +140,7 @@ fn select_profile() -> Result<Option<PatchProfile>> {
                 skip_remote_checkpoint_override: true,
                 rule_file_bytes: rf,
                 rules_budget: rb,
+                skip_remote_budget_override: true,
                 workflow_file_bytes: None,
                 customizations_budget: None,
             }

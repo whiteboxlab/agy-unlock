@@ -1,6 +1,6 @@
 [package]
 name = "agy-unlock"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Clean-room context window & rules budget patcher for Antigravity Desktop and agy CLI"

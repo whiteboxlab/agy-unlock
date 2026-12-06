@@ -26,6 +26,8 @@ pub struct JournalHunk {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TargetJournal {
     pub schema_version: u32,
+    #[serde(default)]
+    pub tool_version: Option<String>,
     pub target_path: String,
     pub original_size: u64,
     pub original_sha256: String,

@@ -41,6 +41,7 @@ impl Preset {
                 skip_remote_checkpoint_override: true,
                 rule_file_bytes: Some(262_144),
                 rules_budget: Some(65_536),
+                skip_remote_budget_override: true,
                 workflow_file_bytes: None,
                 customizations_budget: None,
             },
@@ -50,6 +51,7 @@ impl Preset {
                 skip_remote_checkpoint_override: true,
                 rule_file_bytes: Some(1_048_576),
                 rules_budget: Some(131_072),
+                skip_remote_budget_override: true,
                 workflow_file_bytes: None,
                 customizations_budget: None,
             },
@@ -59,6 +61,7 @@ impl Preset {
                 skip_remote_checkpoint_override: true,
                 rule_file_bytes: Some(2_097_152),
                 rules_budget: Some(196_608),
+                skip_remote_budget_override: true,
                 workflow_file_bytes: None,
                 customizations_budget: None,
             },
@@ -78,6 +81,10 @@ pub struct PatchProfile {
     pub rule_file_bytes: Option<u64>,
     /// Aggregate always-on + global rules budget (tokens). `None` leaves untouched.
     pub rules_budget: Option<u64>,
+    /// Convert `jle <fallback>` (`b.le` on ARM64) into an unconditional jump so remote Mendel
+    /// non-zero budget overrides cannot bypass the patched `rules_budget` / `customizations_budget`.
+    #[serde(default = "default_true")]
+    pub skip_remote_budget_override: bool,
     /// Optional workflow markdown truncation cap (bytes).
     #[serde(default)]
     pub workflow_file_bytes: Option<u64>,
@@ -194,6 +201,11 @@ pub enum MatchKind {
         /// matching immediates (e.g., `[0]` = customizations budget, `[1]` = rules budget).
         #[serde(default)]
         select_indices: Vec<usize>,
+        /// When true (and remote budget overrides are skipped and `target_value != original`),
+        /// also convert the unique preceding `jle <fallback>` (`b.le` on ARM64) into an
+        /// unconditional `jmp` (`b`) targeting the same fallback block.
+        #[serde(default)]
+        force_fallback_branch: bool,
     },
     /// NOP the conditional branch immediately after:
     /// 1) a direct call matching `after_call_suffix`,
@@ -338,6 +350,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 before_call_suffixes: vec![],
                 call_window: 0,
                 select_indices: vec![],
+                force_fallback_branch: false,
             },
         },
         RuleSpec {
@@ -365,6 +378,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 before_call_suffixes: vec![".Truncate".into()],
                 call_window: 20,
                 select_indices: vec![],
+                force_fallback_branch: false,
             },
         },
         RuleSpec {
@@ -380,6 +394,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 before_call_suffixes: vec![".Truncate".into()],
                 call_window: 20,
                 select_indices: vec![],
+                force_fallback_branch: false,
             },
         },
         RuleSpec {
@@ -402,6 +417,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 before_call_suffixes: vec![],
                 call_window: 0,
                 select_indices: vec![1],
+                force_fallback_branch: true,
             },
         },
         RuleSpec {
@@ -421,6 +437,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 ],
                 call_window: 64,
                 select_indices: vec![1],
+                force_fallback_branch: true,
             },
         },
         RuleSpec {
@@ -436,6 +453,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 before_call_suffixes: vec![".Truncate".into()],
                 call_window: 20,
                 select_indices: vec![],
+                force_fallback_branch: false,
             },
         },
         RuleSpec {
@@ -458,6 +476,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 before_call_suffixes: vec![],
                 call_window: 0,
                 select_indices: vec![0],
+                force_fallback_branch: true,
             },
         },
         RuleSpec {
@@ -477,6 +496,7 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
                 ],
                 call_window: 64,
                 select_indices: vec![0],
+                force_fallback_branch: true,
             },
         },
     ]
@@ -573,6 +593,7 @@ pub fn resolve_rule(
     whole_file: &[u8],
     syms: &GoSymTable,
     target_value: u64,
+    force_branch_enabled: bool,
 ) -> RuleResolution {
     let base_err = |msg: String| RuleResolution {
         rule_id: spec.id.clone(),
@@ -641,8 +662,8 @@ pub fn resolve_rule(
     };
 
     let hunks_res = match slice.arch {
-        CpuArch::X86_64 => match_x86(spec, func, code, syms, target_value),
-        CpuArch::Aarch64 => match_arm64(spec, func, code, syms, target_value),
+        CpuArch::X86_64 => match_x86(spec, func, code, syms, target_value, force_branch_enabled),
+        CpuArch::Aarch64 => match_arm64(spec, func, code, syms, target_value, force_branch_enabled),
     };
 
     match hunks_res {
@@ -751,6 +772,7 @@ fn match_x86(
     code: &[u8],
     syms: &GoSymTable,
     target_value: u64,
+    force_branch_enabled: bool,
 ) -> std::result::Result<Vec<PlannedHunk>, String> {
     let dec = disasm_x86::analyze_function(code, func, syms);
     match &spec.matcher {
@@ -761,6 +783,7 @@ fn match_x86(
             before_call_suffixes,
             call_window,
             select_indices,
+            force_fallback_branch,
         } => {
             let candidates: Vec<_> = dec
                 .immediates
@@ -802,8 +825,43 @@ fn match_x86(
                 select_indices.iter().map(|&i| candidates[i]).collect()
             };
 
-            let mut hunks = Vec::with_capacity(chosen.len());
+            let mut hunks = Vec::with_capacity(chosen.len() * 2);
             for hit in chosen {
+                if *force_fallback_branch && force_branch_enabled && target_value != *original {
+                    let guards: Vec<_> = dec
+                        .branches
+                        .iter()
+                        .filter(|b| {
+                            b.mnemonic == Mnemonic::Jle
+                                && b.instr_index < hit.instr_index
+                                && hit.instr_index - b.instr_index <= 36
+                                && b.target_va <= hit.instr_va
+                                && hit.instr_va - b.target_va <= 6
+                        })
+                        .collect();
+                    if guards.len() != 1 {
+                        return Err(format!(
+                            "expected 1 preceding `jle` jumping to fallback imm={original} (@{:#x}) in `{}`, found {}",
+                            hit.instr_va,
+                            func.name,
+                            guards.len()
+                        ));
+                    }
+                    let br = guards[0];
+                    let jmp_bytes =
+                        disasm_x86::encode_cond_to_jmp(br).map_err(|e| e.to_string())?;
+                    let new_disasm = disasm_x86::format_single_insn(&jmp_bytes, br.instr_va);
+                    hunks.push(PlannedHunk {
+                        rule_id: spec.id.clone(),
+                        symbol: func.name.clone(),
+                        file_offset: br.instr_file_offset,
+                        va: br.instr_va,
+                        orig_bytes: br.orig_instr_bytes.clone(),
+                        new_bytes: jmp_bytes,
+                        orig_disasm: br.text.clone(),
+                        new_disasm,
+                    });
+                }
                 let new_imm = disasm_x86::encode_patched_immediate(hit, target_value)
                     .map_err(|e| e.to_string())?;
                 let local_off = (hit.imm_file_offset - hit.instr_file_offset) as usize;
@@ -933,6 +991,7 @@ fn match_arm64(
     code: &[u8],
     syms: &GoSymTable,
     target_value: u64,
+    force_branch_enabled: bool,
 ) -> std::result::Result<Vec<PlannedHunk>, String> {
     let dec = disasm_arm64::analyze_function(code, func, syms);
     match &spec.matcher {
@@ -942,6 +1001,7 @@ fn match_arm64(
             before_call_suffixes,
             call_window,
             select_indices,
+            force_fallback_branch,
             ..
         } => {
             let candidates: Vec<_> = dec
@@ -981,6 +1041,38 @@ fn match_arm64(
             };
             let mut hunks = Vec::new();
             for hit in chosen {
+                if *force_fallback_branch && force_branch_enabled && target_value != *original {
+                    let guards: Vec<_> = dec
+                        .branches
+                        .iter()
+                        .filter(|b| {
+                            b.kind == Arm64BranchKind::Ble
+                                && b.word_index < hit.word_index
+                                && hit.word_index - b.word_index <= 36
+                                && b.target_va <= hit.va
+                                && hit.va - b.target_va <= 8
+                        })
+                        .collect();
+                    if guards.len() != 1 {
+                        return Err(format!(
+                            "expected 1 preceding ARM64 `b.le` jumping to fallback imm={original} (@{:#x}) in `{}`, found {}",
+                            hit.va,
+                            func.name,
+                            guards.len()
+                        ));
+                    }
+                    let eh = disasm_arm64::encode_cond_to_b(guards[0]).map_err(|e| e.to_string())?;
+                    hunks.push(PlannedHunk {
+                        rule_id: spec.id.clone(),
+                        symbol: func.name.clone(),
+                        file_offset: eh.file_offset,
+                        va: eh.va,
+                        orig_bytes: eh.orig_bytes,
+                        new_bytes: eh.new_bytes,
+                        orig_disasm: guards[0].text.clone(),
+                        new_disasm: eh.patched_text,
+                    });
+                }
                 let encoded = disasm_arm64::encode_patched_constant(hit, target_value)
                     .map_err(|e| e.to_string())?;
                 for eh in encoded {

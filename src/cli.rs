@@ -100,6 +100,10 @@ pub struct ProfileArgs {
     #[arg(long)]
     pub no_rules_budget: bool,
 
+    /// Keep remote Mendel rules/customizations budget overrides active (only patch 20000 fallback)
+    #[arg(long)]
+    pub keep_remote_budget_override: bool,
+
     /// Optional: also raise workflow markdown truncation cap (bytes, 24000..=16777216)
     #[arg(long)]
     pub workflow_file_bytes: Option<u64>,
@@ -137,6 +141,10 @@ impl ProfileArgs {
             customized = true;
         } else if let Some(v) = self.rules_budget {
             p.rules_budget = Some(v);
+            customized = true;
+        }
+        if self.keep_remote_budget_override {
+            p.skip_remote_budget_override = false;
             customized = true;
         }
         if let Some(v) = self.workflow_file_bytes {
@@ -197,6 +205,10 @@ pub enum Commands {
         /// Skip saving this profile as the default for `watch` auto-heal
         #[arg(long)]
         no_save_profile: bool,
+
+        /// Always recompute and re-apply patch plan even if journal already reports up-to-date
+        #[arg(long)]
+        force: bool,
     },
 
     /// Bit-exact restore of original signed binary using the lossless undo journal

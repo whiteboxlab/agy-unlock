@@ -97,7 +97,7 @@ agy-unlock apply --rules rules.toml --dry-run
 | `extended` (default) | `734,000` tokens | `1,048,576` B (`1 MiB`) | `131,072` tokens |
 | `max` | `820,000` tokens | `2,097,152` B (`2 MiB`) | `196,608` tokens |
 
-- Individual toggles: `--no-context`, `--no-rule-file`, `--no-rules-budget`, `--keep-remote-checkpoint-override`.
+- Individual toggles: `--no-context`, `--no-rule-file`, `--no-rules-budget`, `--keep-remote-checkpoint-override`, `--keep-remote-budget-override`, `--force`.
 - Opt-in extras (off by default): `--workflow-file-bytes`, `--customizations-budget`.
 - **CLI native env hint**: `agy` CLI `1.5.24` also supports `AGY_CLI_AUTO_COMPACT_OVERRIDE` (accepts tokens like `734000` or percentages like `75%`); `agy-unlock status` detects and reports it.
 

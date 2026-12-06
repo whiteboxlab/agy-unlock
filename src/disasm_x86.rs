@@ -260,6 +260,59 @@ pub fn encode_nop_branch(hit: &BranchHit) -> Result<Vec<u8>> {
     Ok(nops)
 }
 
+/// Convert a conditional jump (`jcc rel8` or `0F 8x rel32`) into an unconditional `jmp` targeting
+/// the exact same destination VA, verified via round-trip `iced-x86` decoding.
+pub fn encode_cond_to_jmp(hit: &BranchHit) -> Result<Vec<u8>> {
+    let mutated = if hit.instr_len == 2 && (hit.orig_instr_bytes[0] & 0xF0) == 0x70 {
+        vec![0xEB, hit.orig_instr_bytes[1]]
+    } else if hit.instr_len == 6
+        && hit.orig_instr_bytes[0] == 0x0F
+        && (hit.orig_instr_bytes[1] & 0xF0) == 0x80
+    {
+        let rel32 = i32::from_le_bytes(hit.orig_instr_bytes[2..6].try_into().unwrap());
+        let new_rel = rel32.checked_add(1).ok_or_else(|| {
+            UnlockError::Instruction(format!("rel32 overflow converting `{}` to jmp", hit.text))
+        })?;
+        let b = new_rel.to_le_bytes();
+        vec![0xE9, b[0], b[1], b[2], b[3], 0x90]
+    } else {
+        return Err(UnlockError::Instruction(format!(
+            "unsupported conditional branch encoding ({} bytes) in `{}`",
+            hit.instr_len, hit.text
+        )));
+    };
+
+    let mut dec = Decoder::with_ip(64, &mutated, hit.instr_va, DecoderOptions::NONE);
+    let first = dec.decode();
+    if first.is_invalid()
+        || first.mnemonic() != Mnemonic::Jmp
+        || first.near_branch_target() != hit.target_va
+    {
+        return Err(UnlockError::Instruction(format!(
+            "round-trip jmp target mismatch for `{}` (expected {:#x}, got {:#x})",
+            hit.text,
+            hit.target_va,
+            first.near_branch_target()
+        )));
+    }
+    let mut total = first.len();
+    while dec.can_decode() {
+        let pad = dec.decode();
+        if pad.mnemonic() != Mnemonic::Nop {
+            return Err(UnlockError::Instruction(
+                "unexpected trailing byte after unconditional jmp".into(),
+            ));
+        }
+        total += pad.len();
+    }
+    if total != hit.instr_len {
+        return Err(UnlockError::Instruction(
+            "round-trip jmp byte-length mismatch".into(),
+        ));
+    }
+    Ok(mutated)
+}
+
 /// Format an Intel disassembly line for a raw instruction byte slice.
 pub fn format_single_insn(bytes: &[u8], va: u64) -> String {
     let mut dec = Decoder::with_ip(64, bytes, va, DecoderOptions::NONE);

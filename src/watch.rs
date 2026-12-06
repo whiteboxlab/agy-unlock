@@ -201,6 +201,7 @@ fn sweep_once(
             defer_if_locked: true,
             kill_blockers: false, // Hard invariant: watch NEVER force-kills live sessions.
             force_kill_self: false,
+            force: false,
         };
 
         match engine::apply_patch(&t.path, profile, rule_specs, &opts) {

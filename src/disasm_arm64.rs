@@ -51,6 +51,7 @@ pub enum Arm64BranchKind {
     Cbz,
     Tbnz,
     Bne,
+    Ble,
 }
 
 #[derive(Debug, Clone)]
@@ -320,6 +321,40 @@ pub fn encode_nop_branch(hit: &Arm64BranchHit) -> Arm64EncodedHunk {
     }
 }
 
+/// Convert a conditional ARM64 branch (e.g. `b.le target`) into an unconditional `b target`
+/// pointing to the exact same VA, verified via round-trip decoding.
+pub fn encode_cond_to_b(hit: &Arm64BranchHit) -> Result<Arm64EncodedHunk> {
+    let delta_bytes = hit.target_va.wrapping_sub(hit.va) as i64;
+    if delta_bytes % 4 != 0 {
+        return Err(UnlockError::Instruction(format!(
+            "unaligned ARM64 branch target {:#x} from {:#x}",
+            hit.target_va, hit.va
+        )));
+    }
+    let delta_words = delta_bytes / 4;
+    if !(-(1 << 25)..(1 << 25)).contains(&delta_words) {
+        return Err(UnlockError::Instruction(format!(
+            "ARM64 branch delta {delta_words} words out of B imm26 range"
+        )));
+    }
+    let w = encode_b(delta_words as i32);
+    let decoded_target = decode_b(w, hit.va)
+        .ok_or_else(|| UnlockError::Instruction("round-trip ARM64 B decode failed".into()))?;
+    if decoded_target != hit.target_va {
+        return Err(UnlockError::Instruction(format!(
+            "round-trip ARM64 B mismatch: expected {:#x}, got {:#x}",
+            hit.target_va, decoded_target
+        )));
+    }
+    Ok(Arm64EncodedHunk {
+        file_offset: hit.file_offset,
+        va: hit.va,
+        orig_bytes: hit.orig_word.to_le_bytes().to_vec(),
+        new_bytes: w.to_le_bytes().to_vec(),
+        patched_text: format!("b {:#x}", hit.target_va),
+    })
+}
+
 pub fn format_annotated_disasm(
     whole_file: &[u8],
     syms: &GoSymTable,
@@ -432,7 +467,21 @@ pub fn decode_cond_branch(w: u32, va: u64) -> Option<(Arm64BranchKind, u64, Stri
         let target = va.wrapping_add((sign_extend(imm19, 19) * 4) as u64);
         return Some((Arm64BranchKind::Bne, target, format!("b.ne {target:#x}")));
     }
+    // B.LE: 0101010 0 imm19[23:5] 0 1101
+    if (w & 0xFF00_001F) == 0x5400_000D {
+        let imm19 = (w >> 5) & 0x7FFFF;
+        let target = va.wrapping_add((sign_extend(imm19, 19) * 4) as u64);
+        return Some((Arm64BranchKind::Ble, target, format!("b.le {target:#x}")));
+    }
     None
+}
+
+pub fn decode_b(w: u32, va: u64) -> Option<u64> {
+    if (w & 0xFC00_0000) != 0x1400_0000 {
+        return None;
+    }
+    let off = sign_extend(w & 0x03FF_FFFF, 26) * 4;
+    Some(va.wrapping_add(off as u64))
 }
 
 pub fn decode_movz(w: u32) -> Option<(bool, u8, u16, u8)> {
@@ -507,4 +556,12 @@ pub fn encode_cbnz(is_64: bool, imm19_words: i32, rt: u8) -> u32 {
 
 pub fn encode_bl(imm26_words: i32) -> u32 {
     0x9400_0000 | ((imm26_words as u32) & 0x03FF_FFFF)
+}
+
+pub fn encode_b(imm26_words: i32) -> u32 {
+    0x1400_0000 | ((imm26_words as u32) & 0x03FF_FFFF)
+}
+
+pub fn encode_ble(imm19_words: i32) -> u32 {
+    0x5400_000D | (((imm19_words as u32) & 0x7FFFF) << 5)
 }

@@ -147,6 +147,7 @@ pub struct ApplyOptions {
     pub defer_if_locked: bool,
     pub kill_blockers: bool,
     pub force_kill_self: bool,
+    pub force: bool,
 }
 
 struct TempFileGuard(PathBuf);
@@ -288,7 +289,14 @@ pub fn deep_inspect(
         let mut resolutions = Vec::new();
         for spec in rule_specs {
             if let Some(val) = profile.value_for(spec.param) {
-                resolutions.push(rules::resolve_rule(spec, s, &map, &syms, val));
+                resolutions.push(rules::resolve_rule(
+                    spec,
+                    s,
+                    &map,
+                    &syms,
+                    val,
+                    profile.skip_remote_budget_override,
+                ));
             } else {
                 resolutions.push(RuleResolution {
                     rule_id: spec.id.clone(),
@@ -366,13 +374,16 @@ pub fn apply_patch(
     let current_sha256 = journal::sha256_file(path)?;
     let existing_journal = journal::load_journal(path)?;
 
-    // Fast path: already patched with the exact same profile and no pending drift.
-    if let Some(ref jr) = existing_journal {
-        if jr.patched_sha256 == current_sha256
-            && jr.profile == *profile
-            && (!jr.partial || opts.allow_partial)
-            && jr.skipped_rules.is_empty()
-        {
+    // Fast path: already patched by this exact tool version with the same profile and no drift.
+    // Older journals (e.g. v0.1.0 -> v0.1.1 rule improvements) automatically skip this fast path.
+    if !opts.force {
+        if let Some(ref jr) = existing_journal {
+            if jr.patched_sha256 == current_sha256
+                && jr.tool_version.as_deref() == Some(env!("CARGO_PKG_VERSION"))
+                && jr.profile == *profile
+                && (!jr.partial || opts.allow_partial)
+                && jr.skipped_rules.is_empty()
+            {
             if !opts.dry_run {
                 let _ = journal::clear_pending(path);
             }
@@ -411,6 +422,7 @@ pub fn apply_patch(
                 plan,
             });
         }
+    }
     }
 
     // Prepare verified clean baseline (zero-RAM-bloat temp file only when rebasing an already-patched binary).
@@ -625,6 +637,7 @@ pub fn apply_patch(
 
     let new_journal = TargetJournal {
         schema_version: journal::journal_schema_version(),
+        tool_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         target_path: path.to_string_lossy().into_owned(),
         original_size: baseline_meta.len(),
         original_sha256: baseline_sha256.clone(),
@@ -979,7 +992,14 @@ fn build_plan(
             let Some(val) = profile.value_for(spec.param) else {
                 continue;
             };
-            let res = rules::resolve_rule(spec, s, &map, &syms, val);
+            let res = rules::resolve_rule(
+                spec,
+                s,
+                &map,
+                &syms,
+                val,
+                profile.skip_remote_budget_override,
+            );
             if res.matched {
                 if !applied_rules.contains(&spec.id) {
                     applied_rules.push(spec.id.clone());

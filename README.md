@@ -124,7 +124,7 @@ agy-unlock apply --rules rules.toml --dry-run
 | `extended`（默认） | `734,000` tokens | `1,048,576` B（`1 MiB`） | `131,072` tokens |
 | `max` | `820,000` tokens | `2,097,152` B（`2 MiB`） | `196,608` tokens |
 
-- 独立开关：`--no-context`、`--no-rule-file`、`--no-rules-budget`、`--keep-remote-checkpoint-override`。
+- 独立开关：`--no-context`、`--no-rule-file`、`--no-rules-budget`、`--keep-remote-checkpoint-override`、`--keep-remote-budget-override`、`--force`。
 - 可选扩展项（默认关闭）：`--workflow-file-bytes`（workflow 文档截断上限）、`--customizations-budget`（skills / workflows / MCP 工具总预算，独立于 rules 预算）。
 - **CLI 原生环境变量提示**：`agy` CLI `1.5.24` 内置 `AGY_CLI_AUTO_COMPACT_OVERRIDE`（支持 token 数如 `734000` 或百分比如 `75%`），`agy-unlock status` 会自动检测并提示。
 

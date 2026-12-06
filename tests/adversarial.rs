@@ -221,24 +221,36 @@ fn build_full_synthetic_x86(trunc_method_name: &str, include_override_guard: boo
     f_prf.extend_from_slice(&build_x86_call_rel32(va_prf + 5, va_trunc));
     f_prf.push(0xC3);
 
-    // 8: truncation manager method (@ +0xA0) — 1st 20000 = customizations, 2nd 20000 = rules
+    // 8: truncation manager method (@ +0xA0) — matches real compiler shape:
+    //    test r9d,r9d; jle +2 -> (test rdx,rdx; mov r9d,20000)   [customizations budget, delta=3]
+    //    test r10d,r10d; jle +2 -> mov edx,20000                 [rules budget, delta=0]
     let va_tm = text_va + 0xA0;
     let mut f_tm = Vec::new();
-    f_tm.extend_from_slice(&[0x41, 0xB9]); // mov r9d, 20000
+    f_tm.extend_from_slice(&[0x7E, 0x02]); // jle short +2 -> +4 (test rdx,rdx)
+    f_tm.extend_from_slice(&[0xEB, 0x09]); // jmp short +9 -> +13 (remote override fast skip)
+    f_tm.extend_from_slice(&[0x48, 0x85, 0xD2]); // test rdx, rdx (+4..7, 3 bytes before mov)
+    f_tm.extend_from_slice(&[0x41, 0xB9]); // mov r9d, 20000 (+7..13)
     f_tm.extend_from_slice(&20_000u32.to_le_bytes());
-    f_tm.push(0xBA); // mov edx, 20000
+    f_tm.extend_from_slice(&[0x7E, 0x02]); // jle short +2 -> +17 (mov edx,20000)
+    f_tm.extend_from_slice(&[0xEB, 0x05]); // jmp short +5 -> +22
+    f_tm.push(0xBA); // mov edx, 20000 (+17..22)
     f_tm.extend_from_slice(&20_000u32.to_le_bytes());
-    f_tm.extend_from_slice(&build_x86_call_rel32(va_tm + 11, va_tfb));
-    f_tm.push(0xC3);
+    f_tm.extend_from_slice(&build_x86_call_rel32(va_tm + 22, va_tfb)); // +22..27
+    f_tm.push(0xC3); // +27 (28 bytes -> padded to +0xC0)
 
     // 9: language_server.(*Server).GetTokenBase (@ +0xC0)
     let va_gtb = text_va + 0xC0;
     let mut f_gtb = Vec::new();
-    f_gtb.push(0xBA); // mov edx, 20000 (customizations budget)
+    f_gtb.extend_from_slice(&[0x7E, 0x02]); // jle short +2 -> +4 (test rax,rax)
+    f_gtb.extend_from_slice(&[0xEB, 0x08]); // jmp short +8 -> +12
+    f_gtb.extend_from_slice(&[0x48, 0x85, 0xC0]); // test rax, rax (+4..7)
+    f_gtb.push(0xBA); // mov edx, 20000 (+7..12)
     f_gtb.extend_from_slice(&20_000u32.to_le_bytes());
-    f_gtb.push(0xBB); // mov ebx, 20000 (rules budget)
+    f_gtb.extend_from_slice(&[0x7E, 0x02]); // jle short +2 -> +16 (mov ebx,20000)
+    f_gtb.extend_from_slice(&[0xEB, 0x05]); // jmp short +5 -> +21
+    f_gtb.push(0xBB); // mov ebx, 20000 (+16..21)
     f_gtb.extend_from_slice(&20_000u32.to_le_bytes());
-    f_gtb.extend_from_slice(&build_x86_call_rel32(va_gtb + 10, va_tfb));
+    f_gtb.extend_from_slice(&build_x86_call_rel32(va_gtb + 21, va_tfb)); // +21..26
     f_gtb.push(0xC3);
 
     // 10: decoy forbidden symbol with 24000 (must NEVER be touched!)
@@ -314,19 +326,27 @@ fn build_synthetic_arm64_elf() -> Vec<u8> {
         ret,
     ]);
 
-    // Slot 8 (+0xA0): applyTruncation (2x single movz 20000 -> 131072 = 2<<16 fits single movz!)
+    // Slot 8 (+0xA0): applyTruncation (2x b.le + single movz 20000; 24 bytes -> padded to +0xC0)
     let f_tm = words_to_bytes(&[
-        disasm_arm64::encode_movz(false, 0, 20_000, 1),
-        disasm_arm64::encode_movz(false, 0, 20_000, 2),
-        disasm_arm64::encode_bl(-30), // +0xA8 -> +0x30 (-0x78 = -30 words)
-        ret,
+        disasm_arm64::encode_ble(2), // +0xA0 -> +0xA8
+        disasm_arm64::ARM64_NOP,     // +0xA4 (remote override branch)
+        disasm_arm64::encode_movz(false, 0, 20_000, 1), // +0xA8
+        disasm_arm64::encode_ble(2), // +0xAC -> +0xB4
+        disasm_arm64::ARM64_NOP,     // +0xB0
+        disasm_arm64::encode_movz(false, 0, 20_000, 2), // +0xB4
+        disasm_arm64::encode_bl(-34), // +0xB8 -> +0x30 (-0x88 = -34 words)
+        ret,                          // +0xBC (32 bytes exact)
     ]);
 
-    // Slot 9 (+0xB0): GetTokenBase
+    // Slot 9 (+0xC0): GetTokenBase
     let f_gtb = words_to_bytes(&[
-        disasm_arm64::encode_movz(false, 0, 20_000, 1),
-        disasm_arm64::encode_movz(false, 0, 20_000, 2),
-        disasm_arm64::encode_bl(-34), // +0xB8 -> +0x30 (-0x88 = -34 words)
+        disasm_arm64::encode_ble(2), // +0xC0 -> +0xC8
+        disasm_arm64::ARM64_NOP,     // +0xC4
+        disasm_arm64::encode_movz(false, 0, 20_000, 1), // +0xC8
+        disasm_arm64::encode_ble(2), // +0xCC -> +0xD4
+        disasm_arm64::ARM64_NOP,     // +0xD0
+        disasm_arm64::encode_movz(false, 0, 20_000, 2), // +0xD4
+        disasm_arm64::encode_bl(-42), // +0xD8 -> +0x30 (-0xA8 = -42 words)
         ret,
     ]);
 
@@ -370,7 +390,7 @@ fn x86_full_lifecycle_hot_switch_and_bit_exact_restore() {
         )
         .unwrap();
         assert_eq!(dry.status, "dry-run");
-        assert_eq!(dry.hunk_count, 8);
+        assert_eq!(dry.hunk_count, 10); // 7 imm32 + 1 jne->nop + 2 jle->jmp
         assert_eq!(journal::sha256_file(&bin_path).unwrap(), orig_sha);
         assert!(journal::load_journal(&bin_path).unwrap().is_none());
 
@@ -383,8 +403,8 @@ fn x86_full_lifecycle_hot_switch_and_bit_exact_restore() {
         )
         .unwrap();
         assert_eq!(out1.status, "patched");
-        assert_eq!(out1.hunk_count, 8);
-        assert_eq!(out1.bytes_modified, 7 * 4 + 2); // 7 imm32 + 1 2-byte jne->nop;nop
+        assert_eq!(out1.hunk_count, 10);
+        assert_eq!(out1.bytes_modified, 7 * 4 + 2 + 2 * 2); // 7 imm32 + jne->nop + 2 jle->jmp
         assert_ne!(out1.new_sha256, orig_sha);
 
         // Verify undo journal is tiny (< 8 KiB) and decoy proctorjudge symbol untouched.
@@ -418,7 +438,7 @@ fn x86_full_lifecycle_hot_switch_and_bit_exact_restore() {
         custom.customizations_budget = Some(98_304);
         let out3 = engine::apply_patch(&bin_path, &custom, &specs, &ApplyOptions::default()).unwrap();
         assert_eq!(out3.status, "repatched");
-        assert_eq!(out3.hunk_count, 10); // +2 customizations_budget sites
+        assert_eq!(out3.hunk_count, 14); // +2 imm32 + 2 jle->jmp for customizations_budget
         assert_eq!(out3.original_sha256, orig_sha);
 
         // 5. Re-applying stock constants directly restores exact original binary!
@@ -428,6 +448,7 @@ fn x86_full_lifecycle_hot_switch_and_bit_exact_restore() {
             skip_remote_checkpoint_override: false,
             rule_file_bytes: Some(24_000),
             rules_budget: Some(20_000),
+            skip_remote_budget_override: true,
             workflow_file_bytes: None,
             customizations_budget: Some(20_000),
         };
@@ -853,4 +874,69 @@ fn full_backup_restore_path_works_and_prunes_stale_backups() {
         assert_eq!(rest.restored_sha256, v2_sha);
         assert!(!Path::new(&bak2).exists(), "consumed backup removed on restore");
     });
+}
+
+#[test]
+fn legacy_v010_journal_without_tool_version_hot_upgrades_to_v011() {
+    with_isolated_home(|home| {
+        let bin_path = home.join("server");
+        let orig = build_full_synthetic_x86("pkg/customizations.(*Manager).computeTruncatedCustomizations", true);
+        let orig_sha = journal::sha256_bytes(&orig);
+        fs::write(&bin_path, &orig).unwrap();
+
+        let specs = rules::builtin_rules();
+        // Simulate v0.1.0 patch (no jle->jmp hunks, `tool_version` absent from journal JSON).
+        let mut v010_prof = Preset::Extended.to_profile();
+        v010_prof.skip_remote_budget_override = false;
+        let o_old = engine::apply_patch(&bin_path, &v010_prof, &specs, &ApplyOptions::default()).unwrap();
+        assert_eq!(o_old.hunk_count, 8);
+
+        let jpath = journal::journal_path_for(&bin_path).unwrap();
+        let mut raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&jpath).unwrap()).unwrap();
+        raw.as_object_mut().unwrap().remove("tool_version");
+        raw["profile"].as_object_mut().unwrap().remove("skip_remote_budget_override");
+        fs::write(&jpath, serde_json::to_string_pretty(&raw).unwrap()).unwrap();
+
+        // Running v0.1.1 with default `extended` MUST NOT stop at `up-to-date`; it must rebase and add the 2 jle->jmp hunks!
+        let o_new = engine::apply_patch(
+            &bin_path,
+            &Preset::Extended.to_profile(),
+            &specs,
+            &ApplyOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(o_new.status, "repatched");
+        assert!(o_new.rebased_from_journal);
+        assert_eq!(o_new.hunk_count, 10);
+        assert_eq!(o_new.original_sha256, orig_sha);
+
+        // Restoring recovers exact original pre-v0.1.0 bytes!
+        let rest = engine::restore_binary(&bin_path, false, false, false).unwrap();
+        assert_eq!(rest.restored_sha256, orig_sha);
+    });
+}
+
+#[test]
+fn x86_near_jle_rel32_converts_to_exact_same_target() {
+    // 0F 8E 10 00 00 00  -> jle near +0x10 (VA 0x401000 + 6 + 0x10 = 0x401016)
+    let code = [0x0Fu8, 0x8E, 0x10, 0x00, 0x00, 0x00, 0xC3];
+    let func = agy_unlock::gopclntab::GoFunc {
+        name: "test.near".into(),
+        va: 0x40_1000,
+        size: code.len() as u64,
+        file_offset: 0x1000,
+    };
+    let empty_syms = GoSymTable {
+        version: agy_unlock::gopclntab::PclntabVersion::Go120Plus,
+        table_offset: 0,
+        text_start: 0x40_1000,
+        nfunc: 0,
+        funcs: vec![],
+    };
+    let dec = disasm_x86::analyze_function(&code, &func, &empty_syms);
+    assert_eq!(dec.branches.len(), 1);
+    assert_eq!(dec.branches[0].target_va, 0x40_1016);
+    let patched = disasm_x86::encode_cond_to_jmp(&dec.branches[0]).unwrap();
+    // E9 11 00 00 00 90 -> VA 0x401000 + 5 + 0x11 = 0x401016
+    assert_eq!(patched, vec![0xE9, 0x11, 0x00, 0x00, 0x00, 0x90]);
 }
