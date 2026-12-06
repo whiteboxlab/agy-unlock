@@ -96,24 +96,24 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
     println!("[agy-unlock] listening on 127.0.0.1:{bound_port}");
 
     // Watchdog thread: exits cleanly when the parent Antigravity language server stops.
+    // Parses URL / host:port formats and ONLY arms exit after at least one confirmed connect
+    // (never falsely kills the sidecar when the host passes e.g. `https://127.0.0.1:PORT`).
     if !is_preview {
-        if let Some(ls_addr) = std::env::var("ANTIGRAVITY_LS_ADDRESS")
+        if let Some(sa) = std::env::var("ANTIGRAVITY_LS_ADDRESS")
             .ok()
-            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| parse_ls_socket_addr(&s))
         {
             let stop_w = Arc::clone(&stop);
             std::thread::spawn(move || {
+                let mut ever_connected = false;
                 let mut misses = 0u32;
                 while !stop_w.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_secs(4));
-                    let alive = ls_addr
-                        .parse::<SocketAddr>()
-                        .ok()
-                        .and_then(|sa| TcpStream::connect_timeout(&sa, Duration::from_millis(800)).ok())
-                        .is_some();
+                    std::thread::sleep(Duration::from_secs(5));
+                    let alive = TcpStream::connect_timeout(&sa, Duration::from_millis(900)).is_ok();
                     if alive {
+                        ever_connected = true;
                         misses = 0;
-                    } else {
+                    } else if ever_connected {
                         misses += 1;
                         if misses >= 3 {
                             cdp::cleanup_overlay();
@@ -293,7 +293,11 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
 
     if let Some(nonce) = preview_nonce {
         toast_id = Some(nonce);
-        toast_title = Some(if is_zh { "agy-unlock 已生效".into() } else { "agy-unlock active".into() });
+        toast_title = Some(if is_zh {
+            format!("{ctx_label} 已生效")
+        } else {
+            format!("{ctx_label} active")
+        });
         toast_body = Some(brief.clone());
     } else if status_str == "patched"
         && should_show_toast(
@@ -312,7 +316,11 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
             std::process::id(),
             cdp::short_nonce(&ide.sha256)
         ));
-        toast_title = Some(if is_zh { "agy-unlock 已生效".into() } else { "agy-unlock active".into() });
+        toast_title = Some(if is_zh {
+            format!("{ctx_label} 已生效")
+        } else {
+            format!("{ctx_label} active")
+        });
         toast_body = Some(format!("{brief}{ver}"));
         mark_notified = true;
     }
@@ -353,6 +361,38 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
             &state.extra_launch_args,
         );
     }
+}
+
+/// Parse `ANTIGRAVITY_LS_ADDRESS` in bare (`127.0.0.1:12345`, `localhost:12345`, `[::1]:12345`)
+/// or URL (`http://127.0.0.1:12345`, `https://localhost:12345/api`) form strictly to a loopback SocketAddr.
+pub fn parse_ls_socket_addr(raw: &str) -> Option<SocketAddr> {
+    let mut s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    for scheme in ["https://", "http://", "dns:///", "unix://"] {
+        if let Some(rest) = s.strip_prefix(scheme) {
+            if scheme == "unix://" {
+                return None;
+            }
+            s = rest;
+            break;
+        }
+    }
+    let host_port = s.split('/').next()?.trim();
+    if let Ok(sa) = host_port.parse::<SocketAddr>() {
+        return sa.ip().is_loopback().then_some(sa);
+    }
+    if let Some(port_str) = host_port
+        .strip_prefix("localhost:")
+        .or_else(|| host_port.strip_prefix("LOCALHOST:"))
+    {
+        let port: u16 = port_str.parse().ok()?;
+        if port > 0 {
+            return Some(SocketAddr::from(([127, 0, 0, 1], port)));
+        }
+    }
+    None
 }
 
 pub fn should_show_toast(policy: ToastPolicy, last_notified: Option<&str>, cur_sha: &str) -> bool {

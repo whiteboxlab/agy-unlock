@@ -41,8 +41,8 @@ Antigravity 桌面端（`language_server`）与 `agy` CLI 在本地写死了三�
 **agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.33 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
 
 <div align="center">
-  <img src="assets/showcase-antigravity.png" alt="Antigravity 桌面端运行效果：右侧原生 agy-unlock 侧栏面板、右下角淡出轻提示与底栏 734K 胶囊" width="100%" />
-  <p><sub>Antigravity 桌面端实际界面效果：右侧原生 AUX_PANE 侧栏面板、可选底栏 734K 胶囊与右下角自动淡出轻提示</sub></p>
+  <img src="assets/showcase-antigravity.png" alt="Antigravity 桌面端运行效果：右侧原生 agy-unlock 极简侧栏面板、右下角淡出轻提示与底栏 734K 已生效状态文字" width="100%" />
+  <p><sub>Antigravity 桌面端实际界面效果：右侧原生 AUX_PANE 侧栏面板、底栏无框「734K 已生效」提示与右下角自动淡出轻提示</sub></p>
 </div>
 
 ---
@@ -93,7 +93,7 @@ agy-unlock plugin install
 # 3. 为 agy CLI 开启启动前 <1ms 更新检测与自动续补（重开终端后生效）
 agy-unlock shim install
 
-# 4. 可选：在桌面快捷方式上启用本机 127.0.0.1 CDP 端口，解锁窗口内轻提示与底栏 734K 胶囊
+# 4. 可选：在桌面快捷方式上启用本机 127.0.0.1 CDP 端口，解锁窗口内轻提示与底栏「734K 已生效」文字
 agy-unlock cdp enable
 ```
 
@@ -146,7 +146,7 @@ agy-unlock cdp enable
 2. **可选本机 CDP 浮层（`agy-unlock cdp enable`）**：当 Antigravity 暴露本机 `DevToolsActivePort`（`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`）时，自动通过纯 Rust WebSocket 注入 Shadow DOM 隔离的轻量提示，随时可用 `agy-unlock cdp disable` 撤回：
    - **生效轻提示 Toast**：右下角短暂淡出（默认 `on-change` 仅首次解锁或版本更新后提示，可切 `always` / `off`）。
    - **更新操作条**：检测到 Antigravity 自动更新覆盖后在右下角出现，点一下「续补并重启」即可在后台完成重打并重开。
-   - **底栏状态胶囊**：在输入框底栏模型选择器旁显示 `734K` / `需续补` / `256K` 迷你徽章，与 `agy-capsule` 正常共存。
+   - **底栏状态文字**：在输入框底栏模型选择器旁以无框极简细字显示 `734K 已生效` / `已更新 · 点此续补` / `原版 256K`（悬停展开三项上限，内建 `MutationObserver` 防止重渲染闪烁），与 `agy-capsule` 正常共存。
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="暗色主题、浅色主题、更新待续补态及三种本机 CDP 浮层" width="100%" />

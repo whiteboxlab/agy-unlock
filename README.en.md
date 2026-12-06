@@ -41,8 +41,8 @@ Stock **Antigravity Desktop** (`language_server`) and **`agy` CLI** enforce thre
 **agy-unlock** is a standalone Rust binary (**2.33 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
 
 <div align="center">
-  <img src="assets/showcase-antigravity.png" alt="Antigravity Desktop with native agy-unlock auxiliary side panel, soft in-app toast, and 734K composer footer pill" width="100%" />
-  <p><sub>Antigravity Desktop running agy-unlock: native AUX_PANE side panel, optional 734K composer pill, and auto-dismissing in-app toast</sub></p>
+  <img src="assets/showcase-antigravity.png" alt="Antigravity Desktop with native monochrome agy-unlock auxiliary side panel, soft in-app toast, and borderless inline 734K active footer text" width="100%" />
+  <p><sub>Antigravity Desktop running agy-unlock: native AUX_PANE side panel, borderless inline footer status, and auto-dismissing in-app toast</sub></p>
 </div>
 
 ---
@@ -142,7 +142,7 @@ Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.
 2. **Optional Loopback CDP Overlays (`agy-unlock cdp enable`)**: When Antigravity exposes `DevToolsActivePort` (`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`), a pure-Rust WebSocket client injects Shadow-DOM-isolated elements inside the window (revert anytime with `agy-unlock cdp disable`):
    - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`on-change` default, or `always` / `off`).
    - **Update Action Bar**: Appears inside the window after an upstream update with a one-click **Patch & Restart** button.
-   - **Composer Footer Badge**: Compact `734K` / `Repatch` / `256K` pill next to the model picker; coexists cleanly with `agy-capsule`.
+   - **Inline Footer Status**: Borderless muted toolbar text beside the model picker (`734K active` / `Update · Repatch` / `256K stock`) with a hover detail card and a `MutationObserver` to stay steady across React re-renders; coexists cleanly with `agy-capsule`.
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="Dark theme, light theme, update-ready state, and optional CDP in-app overlays" width="100%" />

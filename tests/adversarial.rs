@@ -1108,3 +1108,31 @@ fn file_locked_error_preserves_exit_code_3_not_validation_2() {
     assert_eq!(err.exit_code(), 3);
     assert_ne!(err.exit_code(), 2);
 }
+
+#[test]
+fn sidecar_ls_address_parser_handles_urls_and_rejects_non_loopback() {
+    use agy_unlock::sidecar::parse_ls_socket_addr;
+    assert_eq!(
+        parse_ls_socket_addr("127.0.0.1:54321").unwrap().port(),
+        54321
+    );
+    assert_eq!(
+        parse_ls_socket_addr("https://127.0.0.1:54321").unwrap().port(),
+        54321
+    );
+    assert_eq!(
+        parse_ls_socket_addr("http://localhost:54321/api/v1").unwrap().port(),
+        54321
+    );
+    assert_eq!(
+        parse_ls_socket_addr("localhost:61234").unwrap().port(),
+        61234
+    );
+    assert_eq!(
+        parse_ls_socket_addr("https://[::1]:50001").unwrap().port(),
+        50001
+    );
+    assert!(parse_ls_socket_addr("unix:///tmp/ls.sock").is_none());
+    assert!(parse_ls_socket_addr("https://192.168.1.5:54321").is_none());
+    assert!(parse_ls_socket_addr("").is_none());
+}

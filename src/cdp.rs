@@ -121,6 +121,9 @@ pub fn cleanup_overlay() {
         return;
     };
     let expr = r#"(() => {
+      if (window.__agyUnlockObserver) { try { window.__agyUnlockObserver.disconnect(); } catch {} delete window.__agyUnlockObserver; }
+      delete window.__agyUnlockState;
+      delete window.__agyUnlockMount;
       document.querySelectorAll('#agy-unlock-overlay-host, [data-agy-unlock-pill]').forEach(el => el.remove());
       delete window.__agyUnlockPendingAction;
       return 'ok';
@@ -428,7 +431,7 @@ fn build_overlay_script(state_json: &str) -> String {
   const isZh = S.lang === 'zh';
   const bodyBg = getComputedStyle(document.body).backgroundColor || '';
   const m = bodyBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  const lum = m ? (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) : 30;
+  const lum = m ? (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) : 16;
   const dark = lum < 140;
 
   let host = document.getElementById('agy-unlock-overlay-host');
@@ -440,48 +443,63 @@ fn build_overlay_script(state_json: &str) -> String {
     const sr = host.attachShadow({{ mode: 'open' }});
     sr.innerHTML = `<style>
       :host {{ all: initial; font-family: 'Inter','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }}
-      .stack {{ position:fixed; right:18px; bottom:54px; display:flex; flex-direction:column; gap:10px; align-items:flex-end; pointer-events:none; }}
+      .stack {{ position:fixed; right:18px; bottom:54px; display:flex; flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none; }}
       .card {{
         pointer-events:auto; display:flex; align-items:center; gap:10px;
-        padding:10px 14px; border-radius:12px; max-width:360px;
-        font-size:12.5px; line-height:1.45; letter-spacing:-0.01em;
+        padding:9px 12px 9px 13px; border-radius:10px; max-width:360px;
+        font-size:12px; line-height:1.45; letter-spacing:-0.01em;
         border:1px solid var(--bd); background:var(--bg); color:var(--fg);
-        box-shadow:0 10px 30px -10px rgba(0,0,0,var(--sh)), 0 1px 2px rgba(0,0,0,0.08);
+        box-shadow:0 12px 32px -12px rgba(0,0,0,var(--sh)), 0 1px 2px rgba(0,0,0,0.08);
         backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
-        opacity:0; transform:translateY(8px); transition:opacity .22s ease, transform .22s ease;
+        opacity:0; transform:translateY(6px); transition:opacity .2s ease, transform .2s ease;
       }}
       .card.show {{ opacity:1; transform:translateY(0); }}
-      .dot {{ width:8px; height:8px; border-radius:999px; flex:none; }}
-      .dot.ok {{ background:#10B981; box-shadow:0 0 0 3px rgba(16,185,129,0.22); }}
-      .dot.warn {{ background:#F59E0B; box-shadow:0 0 0 3px rgba(245,158,11,0.22); }}
+      .dot {{ width:6px; height:6px; border-radius:999px; flex:none; }}
+      .dot.ok {{ background:#34D399; }}
+      .dot.warn {{ background:#F59E0B; }}
       .copy {{ display:flex; flex-direction:column; gap:1px; min-width:0; }}
-      .ttl {{ font-weight:600; font-size:12.5px; color:var(--fg); white-space:nowrap; }}
-      .sub {{ font-size:11.5px; color:var(--mut); font-variant-numeric:tabular-nums; }}
+      .ttl {{ font-weight:550; font-size:12px; color:var(--fg); white-space:nowrap; }}
+      .sub {{ font-size:11px; color:var(--mut); font-variant-numeric:tabular-nums; }}
       .btn {{
-        appearance:none; border:none; border-radius:8px; padding:6px 11px; cursor:pointer;
+        appearance:none; border:none; border-radius:7px; padding:5px 10px; cursor:pointer;
         font:600 11.5px/1 'Inter','PingFang SC','Microsoft YaHei',sans-serif; white-space:nowrap;
-        background:#10B981; color:#042016; transition:filter .15s ease;
+        background:var(--btn-bg); color:var(--btn-fg); transition:opacity .14s ease;
       }}
-      .btn:hover {{ filter:brightness(1.08); }}
-      .btn:disabled {{ opacity:0.6; cursor:default; }}
+      .btn:hover {{ opacity:0.88; }}
+      .btn:disabled {{ opacity:0.5; cursor:default; }}
       .x {{
         appearance:none; border:none; background:transparent; color:var(--mut); cursor:pointer;
-        width:22px; height:22px; border-radius:6px; display:grid; place-items:center; font-size:14px; padding:0;
+        width:20px; height:20px; border-radius:5px; display:grid; place-items:center; font-size:14px; padding:0;
       }}
       .x:hover {{ background:var(--hov); color:var(--fg); }}
-    </style><div class="stack" id="stack"></div>`;
+      .tip {{
+        position:fixed; left:0; top:0; pointer-events:none;
+        padding:6px 10px; border-radius:8px;
+        background:var(--bg); border:1px solid var(--bd); color:var(--fg);
+        box-shadow:0 10px 26px -10px rgba(0,0,0,var(--sh));
+        font-size:11px; line-height:1.45; white-space:nowrap;
+        font-variant-numeric:tabular-nums;
+        opacity:0; transform:translateY(3px); transition:opacity .12s ease, transform .12s ease;
+      }}
+      .tip.show {{ opacity:1; transform:translateY(0); }}
+      .tip b {{ font-weight:600; color:var(--fg); }}
+      .tip span {{ color:var(--mut); }}
+    </style><div class="stack" id="stack"></div><div class="tip" id="tip"></div>`;
   }}
 
   const sr = host.shadowRoot;
-  host.style.setProperty('--bg', dark ? 'rgba(20, 23, 28, 0.90)' : 'rgba(255, 255, 255, 0.92)');
-  host.style.setProperty('--bd', dark ? 'rgba(255, 255, 255, 0.11)' : 'rgba(15, 23, 42, 0.10)');
-  host.style.setProperty('--fg', dark ? '#F1F5F9' : '#0F172A');
-  host.style.setProperty('--mut', dark ? '#94A3B8' : '#475569');
-  host.style.setProperty('--hov', dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)');
-  host.style.setProperty('--sh', dark ? '0.55' : '0.16');
+  host.style.setProperty('--bg', dark ? 'rgba(17, 17, 19, 0.94)' : 'rgba(255, 255, 255, 0.96)');
+  host.style.setProperty('--bd', dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.10)');
+  host.style.setProperty('--fg', dark ? '#F4F4F5' : '#111827');
+  host.style.setProperty('--mut', dark ? '#9A9AA6' : '#525B69');
+  host.style.setProperty('--hov', dark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)');
+  host.style.setProperty('--btn-bg', dark ? '#F4F4F5' : '#111827');
+  host.style.setProperty('--btn-fg', dark ? '#09090B' : '#FFFFFF');
+  host.style.setProperty('--sh', dark ? '0.62' : '0.16');
   const stack = sr.getElementById('stack');
+  const tip = sr.getElementById('tip');
 
-  // 1. Subtle auto-dismissing in-app Toast
+  // 1. Quiet monochrome auto-dismissing in-app Toast
   if (S.toast_id && window.__agyUnlockLastToast !== S.toast_id) {{
     window.__agyUnlockLastToast = S.toast_id;
     const old = sr.getElementById('agy-toast');
@@ -492,14 +510,14 @@ fn build_overlay_script(state_json: &str) -> String {
     t.innerHTML = `<span class="dot ok"></span><div class="copy"><div class="ttl"></div><div class="sub"></div></div><button class="x" aria-label="Close">×</button>`;
     t.querySelector('.ttl').textContent = S.toast_title || '';
     t.querySelector('.sub').textContent = S.toast_body || '';
-    const close = () => {{ t.classList.remove('show'); setTimeout(() => t.remove(), 240); }};
+    const close = () => {{ t.classList.remove('show'); setTimeout(() => t.remove(), 220); }};
     t.querySelector('.x').addEventListener('click', close);
     stack.appendChild(t);
     requestAnimationFrame(() => t.classList.add('show'));
-    setTimeout(close, 4400);
+    setTimeout(close, 4200);
   }}
 
-  // 2. Refined in-app Update Action Bar (replaces Win32 MessageBoxW completely)
+  // 2. Refined monochrome in-app Update Action Bar
   let bar = sr.getElementById('agy-update-bar');
   if (S.show_update_bar) {{
     if (!bar) {{
@@ -508,7 +526,7 @@ fn build_overlay_script(state_json: &str) -> String {
       bar.className = 'card';
       const title = S.status === 'upgrade'
         ? (isZh ? 'agy-unlock 有规则更新' : 'agy-unlock rule update')
-        : (isZh ? 'Antigravity 已更新，补丁待续补' : 'Antigravity updated — repatch ready');
+        : (isZh ? 'Antigravity 已更新，待续补' : 'Antigravity updated — repatch ready');
       const btnText = isZh ? '续补并重启' : 'Patch & Restart';
       bar.innerHTML = `<span class="dot warn"></span><div class="copy"><div class="ttl"></div><div class="sub"></div></div><button class="btn"></button><button class="x" aria-label="Dismiss">×</button>`;
       bar.querySelector('.ttl').textContent = title;
@@ -522,7 +540,7 @@ fn build_overlay_script(state_json: &str) -> String {
       }});
       bar.querySelector('.x').addEventListener('click', () => {{
         bar.classList.remove('show');
-        setTimeout(() => bar.remove(), 220);
+        setTimeout(() => bar.remove(), 200);
         window.__agyUnlockPendingAction = 'dismiss';
       }});
       stack.prepend(bar);
@@ -532,46 +550,109 @@ fn build_overlay_script(state_json: &str) -> String {
     bar.remove();
   }}
 
-  // 3. Optional compact composer footer badge (never collides with agy-capsule)
-  const existingPills = document.querySelectorAll('[data-agy-unlock-pill]');
-  if (!S.show_footer_badge) {{
-    existingPills.forEach(p => p.remove());
-  }} else {{
+  // 3. Seamless borderless inline composer footer status (matches Antigravity's native toolbar typography)
+  //    Persist latest state + attach a single rAF-throttled MutationObserver so React re-renders never flicker.
+  window.__agyUnlockState = {{ S, isZh, dark }};
+  const showTip = (anchor) => {{
+    const cur = window.__agyUnlockState;
+    if (!cur || !tip) return;
+    const r = anchor.getBoundingClientRect();
+    const st = cur.S;
+    const head = st.status === 'updated' || st.status === 'upgrade'
+      ? (cur.isZh ? '点击立即续补并重启' : 'Click to repatch & restart')
+      : ('agy-unlock v' + st.version);
+    tip.innerHTML = `<b></b><br/><span></span>`;
+    tip.querySelector('b').textContent = head;
+    tip.querySelector('span').textContent = st.brief;
+    tip.classList.add('show');
+    const tw = tip.offsetWidth || 180;
+    const th = tip.offsetHeight || 38;
+    const left = Math.max(10, Math.min(window.innerWidth - tw - 10, r.left + r.width / 2 - tw / 2));
+    const top = Math.max(10, r.top - th - 8);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }};
+  const hideTip = () => {{ if (tip) tip.classList.remove('show'); }};
+
+  window.__agyUnlockMount = () => {{
+    const cur = window.__agyUnlockState;
+    if (!cur) return;
+    const st = cur.S;
+    const zh = cur.isZh;
+    const isDark = cur.dark;
+    if (!st.show_footer_badge) {{
+      document.querySelectorAll('[data-agy-unlock-pill]').forEach(p => p.remove());
+      hideTip();
+      return;
+    }}
     const nonMain = '[data-side-panel-composer],[data-testid="side-question-tab-content"],[data-testid="subagent-tab-composer"],[data-testid="voice-dock-composer"]';
     const footers = [...document.querySelectorAll('.agy-composer-footer > div:first-child')].filter(el => !el.closest(nonMain));
+    const isWarn = st.status === 'updated' || st.status === 'upgrade';
+    const isOk = st.status === 'patched';
+    const label = isWarn
+      ? (zh ? '已更新 · 点此续补' : 'Update · Repatch')
+      : isOk
+        ? (zh ? (st.context_label + ' 已生效') : (st.context_label + ' active'))
+        : (zh ? '原版 256K' : '256K stock');
+    const key = [st.status, label, isDark ? 'd' : 'l'].join('|');
+
     for (const footer of footers) {{
-      let pill = footer.querySelector('[data-agy-unlock-pill]');
-      if (!pill) {{
-        pill = document.createElement('button');
-        pill.type = 'button';
-        pill.setAttribute('data-agy-unlock-pill', '1');
-        pill.style.cssText = 'appearance:none;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;margin-left:6px;border-radius:999px;font:500 11px/1 Inter,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;cursor:pointer;transition:opacity .15s,background .15s;white-space:nowrap;flex-shrink:0;';
-        pill.addEventListener('click', () => {{
-          const st = pill.dataset.agyStatus || '';
-          if (st === 'updated' || st === 'upgrade') {{
+      let el = footer.querySelector('[data-agy-unlock-pill]');
+      if (!el) {{
+        el = document.createElement('button');
+        el.type = 'button';
+        el.setAttribute('data-agy-unlock-pill', '1');
+        el.style.cssText = 'appearance:none;border:none;background:transparent;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 2px;margin-left:6px;font:450 11.5px/1 Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0;transition:color .14s ease,opacity .14s ease;';
+        el.addEventListener('mouseenter', () => {{
+          const c = window.__agyUnlockState;
+          if (!c) return;
+          const w = c.S.status === 'updated' || c.S.status === 'upgrade';
+          el.style.color = w ? (c.dark ? '#FCD34D' : '#92400E') : (c.dark ? 'rgba(244,244,245,0.88)' : 'rgba(17,24,39,0.88)');
+          showTip(el);
+        }});
+        el.addEventListener('mouseleave', () => {{
+          const c = window.__agyUnlockState;
+          if (c) {{
+            const w = c.S.status === 'updated' || c.S.status === 'upgrade';
+            el.style.color = w ? (c.dark ? '#FBBF24' : '#B45309') : (c.dark ? 'rgba(244,244,245,0.50)' : 'rgba(17,24,39,0.52)');
+          }}
+          hideTip();
+        }});
+        el.addEventListener('click', () => {{
+          const cst = el.dataset.agyStatus || '';
+          if (cst === 'updated' || cst === 'upgrade') {{
             window.__agyUnlockPendingAction = 'relaunch';
           }}
         }});
-        footer.appendChild(pill);
+        footer.appendChild(el);
       }}
-      pill.dataset.agyStatus = S.status;
-      const isWarn = S.status === 'updated' || S.status === 'upgrade';
-      const isOk = S.status === 'patched';
-      pill.style.border = isWarn
-        ? '1px solid rgba(245,158,11,0.45)'
-        : isOk
-          ? (dark ? '1px solid rgba(16,185,129,0.28)' : '1px solid rgba(16,185,129,0.34)')
-          : (dark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(15,23,42,0.12)');
-      pill.style.background = isWarn
-        ? 'rgba(245,158,11,0.14)'
-        : isOk
-          ? 'rgba(16,185,129,0.10)'
-          : 'transparent';
-      pill.style.color = isWarn ? (dark ? '#FBBF24' : '#B45309') : isOk ? (dark ? '#34D399' : '#047857') : (dark ? '#94A3B8' : '#64748B');
-      const dotColor = isWarn ? '#F59E0B' : isOk ? '#10B981' : '#94A3B8';
-      const label = isWarn ? (isZh ? '需续补' : 'Repatch') : isOk ? S.context_label : '256K';
-      pill.innerHTML = `<span style="width:6px;height:6px;border-radius:999px;background:${{dotColor}};display:inline-block;"></span><span>${{label}}</span>`;
+      if (el.dataset.agyKey === key) continue;
+      el.dataset.agyKey = key;
+      el.dataset.agyStatus = st.status;
+      const sepColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.14)';
+      el.style.cursor = isWarn ? 'pointer' : 'default';
+      el.style.color = isWarn
+        ? (isDark ? '#FBBF24' : '#B45309')
+        : (isDark ? 'rgba(244,244,245,0.52)' : 'rgba(17,24,39,0.54)');
+      const dotColor = isWarn ? '#F59E0B' : isOk ? (isDark ? 'rgba(52,211,153,0.82)' : '#10B981') : (isDark ? 'rgba(255,255,255,0.28)' : 'rgba(15,23,42,0.28)');
+      el.innerHTML = `<span style="width:1px;height:11px;background:${{sepColor}};display:inline-block;margin-right:4px;flex:none;"></span><span style="width:5px;height:5px;border-radius:999px;background:${{dotColor}};display:inline-block;flex:none;"></span><span></span>`;
+      el.lastElementChild.textContent = label;
     }}
+  }};
+
+  window.__agyUnlockMount();
+
+  if (!window.__agyUnlockObserver && document.body) {{
+    let raf = 0;
+    const obs = new MutationObserver(() => {{
+      if (raf) return;
+      raf = requestAnimationFrame(() => {{
+        raf = 0;
+        if (window.__agyUnlockMount) window.__agyUnlockMount();
+      }});
+    }});
+    obs.observe(document.body, {{ childList: true, subtree: true }});
+    window.__agyUnlockObserver = obs;
   }}
 
   const act = window.__agyUnlockPendingAction || null;
