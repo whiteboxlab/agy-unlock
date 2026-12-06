@@ -977,7 +977,7 @@ fn plugin_install_merges_config_json_nondestructively_and_uninstall_cleans_up() 
             agy_unlock::plugin::GuardMode::Auto,
             agy_unlock::plugin::ToastPolicy::OnChange,
             true,
-            Some(true),
+            None,
         )
         .unwrap();
         assert!(st.installed);
@@ -985,7 +985,8 @@ fn plugin_install_merges_config_json_nondestructively_and_uninstall_cleans_up() 
         assert_eq!(st.mode, agy_unlock::plugin::GuardMode::Auto);
         assert_eq!(st.toast_policy, agy_unlock::plugin::ToastPolicy::OnChange);
         assert!(st.footer_badge);
-        assert!(st.preserve_cdp);
+        assert!(st.preserve_cdp, "preserve_cdp must default to true");
+        assert!(st.cdp_shortcuts_updated.is_none(), "isolated test must never touch real shortcuts");
         assert!(cfg_dir.join("plugins/agy-unlock/logo.svg").is_file());
         let pjson: serde_json::Value = serde_json::from_str(
             &fs::read_to_string(cfg_dir.join("plugins/agy-unlock/plugin.json")).unwrap(),
@@ -1088,8 +1089,10 @@ fn toast_policy_deduplicates_on_change_and_migrates_legacy_state_json() {
     assert_eq!(parsed.toast_policy, ToastPolicy::Always);
     assert!(parsed.footer_badge, "footer_badge must default to true");
 
-    // Default AppState also defaults footer_badge to true.
-    assert!(journal::AppState::default().footer_badge);
+    // Default AppState defaults to Auto desktop repatch and footer_badge enabled.
+    let def = journal::AppState::default();
+    assert_eq!(def.guard_mode, agy_unlock::plugin::GuardMode::Auto);
+    assert!(def.footer_badge);
 
     // short_nonce returns deterministic 8-char lowercase SHA-256 prefix without panicking on short strings.
     let n1 = agy_unlock::cdp::short_nonce("abcdef1234567890");

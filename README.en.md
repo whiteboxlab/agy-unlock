@@ -15,7 +15,7 @@
   <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/rust-2.33%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/rust-2.35%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
@@ -38,7 +38,7 @@
 
 Stock **Antigravity Desktop** (`language_server`) and **`agy` CLI** enforce three hardcoded local ceilings: automatic context compaction at **256K tokens**, per-file rule truncation at **24 KB**, and an aggregate rules budget of **20K tokens**, along with remote experiment flags that override local fallbacks.
 
-**agy-unlock** is a standalone Rust binary (**2.33 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
+**agy-unlock** is a standalone Rust binary (**2.35 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
 
 <div align="center">
   <img src="assets/showcase-antigravity.png" alt="Antigravity Desktop with native monochrome agy-unlock auxiliary side panel, soft in-app toast, and borderless inline 734K active footer text" width="100%" />
@@ -80,17 +80,14 @@ Paste [docs/ai-install.md](docs/ai-install.md) into any terminal-enabled AI assi
 Run `agy-unlock` with no arguments for the interactive guided menu, or run:
 
 ```powershell
-# 1. Close Antigravity, apply `extended` (734K / 1 MiB / 128K), and reopen (~3s)
-agy-unlock relaunch
-
-# 2. Install the native right-hand side panel + Update & Restart guard
+# 1. Install native side panel, auto-repatch, and loopback 127.0.0.1 CDP hints (pass --no-cdp to skip)
 agy-unlock plugin install
 
-# 3. Install the <1ms `agy` CLI shell shim (takes effect in a new terminal)
+# 2. Install the <1ms `agy` CLI shell shim (takes effect in a new terminal)
 agy-unlock shim install
 
-# 4. Optional: enable loopback 127.0.0.1 CDP on shortcuts for in-app toast & footer pill
-agy-unlock cdp enable
+# 3. Close Antigravity, apply `extended` (734K / 1 MiB / 128K), and reopen (~3s)
+agy-unlock relaunch
 ```
 
 > Run `agy-unlock relaunch` from an **external terminal** so you do not terminate the terminal host running the command.
@@ -139,9 +136,9 @@ agy-unlock cdp enable
 Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.gemini/config/plugins/agy-unlock/` and merges `~/.gemini/config/config.json` without disturbing other plugins.
 
 1. **Native Side Panel (works out of the box, no CDP required)**: Runs on `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` with `X-Sidecar-Token` verification. Clean borderless monochrome layout adapting to dark and light themes: three active limits (`734K / 1 MiB / 128K`), preset picker with collapsible custom inputs, target status, switches, and two-step restore.
-2. **Optional Loopback CDP Overlays (`agy-unlock cdp enable`)**: When Antigravity exposes `DevToolsActivePort` (`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`), a pure-Rust WebSocket client injects Shadow-DOM-isolated elements inside the window (revert anytime with `agy-unlock cdp disable`):
-   - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`on-change` default, or `always` / `off`).
-   - **Update Action Bar**: Appears inside the window after an upstream update with a one-click **Patch & Restart** button.
+2. **In-App CDP Overlays (enabled automatically with `plugin install`)**: Configures strictly loopback `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` on shortcuts (skip with `--no-cdp`, revert anytime with `agy-unlock cdp disable`, or click **Enable in-app hints** inside the side panel). A pure-Rust WebSocket client injects Shadow-DOM-isolated elements:
+   - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`Auto-repatched · 734K active` right after an automatic update heal; `on-change` default, or `always` / `off`).
+   - **4s Auto-Repatch Countdown Bar**: When an upstream update lands, shows `Update detected — repatching in 4s` with **Restart** and **Cancel** buttons so relaunches never look like a crash; switches to a manual **Patch & Restart** bar when auto-repatch is turned off.
    - **Inline Footer Status**: Borderless muted toolbar text beside the model picker (`734K active` / `Update · Repatch` / `256K stock`) with a hover detail card and a `MutationObserver` to stay steady across React re-renders; coexists cleanly with `agy-capsule`.
 
 <div align="center">
@@ -214,7 +211,7 @@ Every subcommand accepts `--json`, `-v` / `--verbose` (paths, SHA-256 digests, a
 | `agy-unlock status [-v] [--only ide\|cli]` | Show status of Desktop, CLI, sidecar plugin, CDP overlay, and shim |
 | `agy-unlock apply [--preset <p>] [--dry-run] [--force]` | Apply or hot-switch preset (`--dry-run` previews without writing) |
 | `agy-unlock restore [--dry-run] [--use-full-backup]` | Restore exact original vendor-signed binary from undo journal |
-| `agy-unlock plugin install [--auto] [--toast on-change\|always\|off] [--no-badge]` | Install native side panel plugin (`--auto` relaunches once per new build) |
+| `agy-unlock plugin install [--prompt] [--toast on-change\|always\|off] [--no-badge]` | Install native side panel plugin (auto-repatches once per update by default; pass `--prompt` for manual confirmation) |
 | `agy-unlock plugin status \| uninstall` | Inspect or remove the plugin and clean injected overlays |
 | `agy-unlock cdp enable \| disable \| status` | Manage `--remote-debugging-port=0` on shortcuts (`127.0.0.1` only) |
 | `agy-unlock shim install \| uninstall \| status` | Install or remove the `<1ms` `agy` CLI shell profile wrapper |
@@ -269,7 +266,7 @@ Modifying 34 bytes clears the PE Authenticode signature on Windows (on macOS, `a
 <details>
 <summary><strong>What happens when Antigravity auto-updates?</strong></summary>
 
-With `agy-unlock plugin install`, the side panel tab switches to `Repatch` on restart (and displays the in-app **Patch & Restart** bar when CDP is enabled). Pass `--auto` if you prefer one automatic relaunch per new build. If upstream changes make any rule ambiguous, strict validation aborts with zero bytes changed.
+With `agy-unlock plugin install`, desktop auto-repatch is enabled by default: on the first launch after an update it runs a `dry-run` check and automatically repatches and reopens once per build. Toggle it off in the side panel (or pass `--prompt`) to only show an in-app **Repatch** indicator and button. If upstream changes make any rule ambiguous, strict validation aborts with zero bytes changed.
 
 </details>
 

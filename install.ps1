@@ -71,10 +71,9 @@ try {
     Write-Host "✓ Installed: $dest" -ForegroundColor Green
     Write-Host "  Run 'agy-unlock' to start the step-by-step menu."
     Write-Host "  Quick start:"
-    Write-Host "    agy-unlock relaunch        # close IDE, patch, reopen (~3s)"
-    Write-Host "    agy-unlock plugin install  # native in-app side panel + auto-heal (zero OS popups)"
-    Write-Host "    agy-unlock cdp enable      # optional: in-app toast & 734K footer badge (127.0.0.1)"
+    Write-Host "    agy-unlock plugin install  # native side panel + auto-repatch + loopback CDP hints (--no-cdp to skip)"
     Write-Host "    agy-unlock shim install    # <1ms auto-heal before running agy"
+    Write-Host "    agy-unlock relaunch        # close IDE, patch, reopen (~3s)"
 } finally {
     if (Test-Path $tmpDir) {
         Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue

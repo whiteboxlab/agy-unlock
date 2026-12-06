@@ -36,12 +36,21 @@ const FALLBACK_PRELOAD_JS: &str = r#"(function(){
   };
 })();"#;
 
+#[derive(Debug, Clone)]
+struct AutoRepatchPending {
+    sha256: String,
+    force: bool,
+    deadline: Instant,
+    shown_in_cdp: bool,
+}
+
 struct SharedState {
     cached_targets: Vec<TargetStatus>,
     last_scan: Option<Instant>,
     cdp_connected: bool,
     dismissed_sha: Option<String>,
     pending_preview_toast: Option<String>,
+    auto_repatch: Option<AutoRepatchPending>,
 }
 
 /// Run the native Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` loopback HTTP server plus the
@@ -81,6 +90,7 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
         cdp_connected: false,
         dismissed_sha: None,
         pending_preview_toast: None,
+        auto_repatch: None,
     }));
     let stop = Arc::new(AtomicBool::new(false));
 
@@ -125,18 +135,22 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
             });
         }
 
-        // Optional CDP in-app overlay loop (silently skips when DevToolsActivePort is absent).
+        // Optional CDP in-app overlay + auto-repatch countdown loop.
         let stop_c = Arc::clone(&stop);
         let shared_c = Arc::clone(&shared);
         std::thread::spawn(move || {
             // Brief initial delay so Electron finishes rendering the main composer window.
-            std::thread::sleep(Duration::from_millis(1600));
+            std::thread::sleep(Duration::from_millis(1400));
             let mut tick = 0u64;
             while !stop_c.load(Ordering::Relaxed) {
                 let force_rescan = tick % 15 == 0;
                 cdp_tick(&shared_c, force_rescan);
+                let counting = shared_c
+                    .lock()
+                    .map(|g| g.auto_repatch.is_some())
+                    .unwrap_or(false);
                 tick = tick.wrapping_add(1);
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_millis(if counting { 600 } else { 2000 }));
             }
         });
     }
@@ -163,7 +177,7 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
 }
 
 fn startup_pass(shared: &Arc<Mutex<SharedState>>) -> Result<()> {
-    let mut state = journal::load_state()?;
+    let state = journal::load_state()?;
     let profile = state.saved_profile.clone().unwrap_or_default();
     let rules_path = state.rules_override_path.clone().map(PathBuf::from);
     let specs = rules::load_rules(rules_path.as_deref())?;
@@ -197,7 +211,8 @@ fn startup_pass(shared: &Arc<Mutex<SharedState>>) -> Result<()> {
         guard.last_scan = Some(Instant::now());
     }
 
-    // In `auto` mode, if Desktop was overwritten by an update, verify rules & relaunch once per SHA.
+    // In `auto` mode, if Desktop was overwritten by an update, verify rules via `dry_run` and arm
+    // a visible 4-second in-app countdown (with Cancel / Restart Now) instead of killing abruptly.
     if state.guard_mode == GuardMode::Auto {
         if let Some(ide) = ide_status {
             let needs = ide.state == PatchState::UpdatedNeedsRepatch || ide.patch_upgrade_available;
@@ -210,21 +225,19 @@ fn startup_pass(shared: &Arc<Mutex<SharedState>>) -> Result<()> {
                     &ApplyOptions {
                         dry_run: true,
                         allow_partial: state.allow_partial,
+                        force: ide.patch_upgrade_available,
                         ..ApplyOptions::default()
                     },
                 );
                 if dry.is_ok() {
-                    state.last_auto_relaunch_sha256 = Some(ide.sha256.clone());
-                    let _ = journal::save_state(&state);
-                    let cdp_on = state.preserve_cdp || relaunch::detect_cdp_active();
-                    let _ = relaunch::spawn_detached_relaunch(
-                        1800,
-                        cdp_on,
-                        state.allow_partial,
-                        false,
-                        false,
-                        &state.extra_launch_args,
-                    );
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.auto_repatch = Some(AutoRepatchPending {
+                            sha256: ide.sha256.clone(),
+                            force: ide.patch_upgrade_available,
+                            deadline: Instant::now() + Duration::from_secs(6),
+                            shown_in_cdp: false,
+                        });
+                    }
                 }
             }
         }
@@ -233,9 +246,22 @@ fn startup_pass(shared: &Arc<Mutex<SharedState>>) -> Result<()> {
 }
 
 fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
-    if cdp::read_active_port().is_none() {
-        if let Ok(mut g) = shared.lock() {
-            g.cdp_connected = false;
+    let port_ready = cdp::read_active_port().is_some();
+    if !port_ready {
+        let expired = shared
+            .lock()
+            .ok()
+            .and_then(|mut g| {
+                g.cdp_connected = false;
+                if let Some(ref p) = g.auto_repatch {
+                    if Instant::now() >= p.deadline {
+                        return g.auto_repatch.take();
+                    }
+                }
+                None
+            });
+        if let Some(pend) = expired {
+            trigger_auto_repatch(&pend.sha256, pend.force);
         }
         return;
     }
@@ -278,10 +304,32 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
         _ => ("stock", "256K".into(), "256K · 24 KB · 20K".into()),
     };
 
-    let (dismissed, preview_nonce) = shared
+    let (dismissed, preview_nonce, pending_auto) = shared
         .lock()
-        .map(|mut g| (g.dismissed_sha.clone(), g.pending_preview_toast.take()))
-        .unwrap_or((None, None));
+        .map(|mut g| {
+            let pa = g.auto_repatch.clone();
+            (g.dismissed_sha.clone(), g.pending_preview_toast.take(), pa)
+        })
+        .unwrap_or((None, None, None));
+
+    // If user toggled auto-repatch OFF mid-countdown, cancel immediately.
+    let pending_auto = if state.guard_mode != GuardMode::Auto {
+        if let Ok(mut g) = shared.lock() {
+            g.auto_repatch = None;
+        }
+        None
+    } else {
+        pending_auto.filter(|p| p.sha256 == ide.sha256)
+    };
+
+    let auto_repatch_secs = pending_auto.as_ref().map(|p| {
+        if !p.shown_in_cdp {
+            4u32
+        } else {
+            let rem = p.deadline.saturating_duration_since(Instant::now());
+            rem.as_secs().clamp(0, 10) as u32
+        }
+    });
 
     let show_update_bar = (status_str == "updated" || status_str == "upgrade")
         && dismissed.as_deref() != Some(ide.sha256.as_str());
@@ -290,6 +338,7 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
     let mut toast_title = None;
     let mut toast_body = None;
     let mut mark_notified = false;
+    let mut clear_auto_notice = false;
 
     if let Some(nonce) = preview_nonce {
         toast_id = Some(nonce);
@@ -299,6 +348,25 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
             format!("{ctx_label} active")
         });
         toast_body = Some(brief.clone());
+    } else if status_str == "patched" && state.last_auto_repatch_notice {
+        let ver = ide
+            .version_hint
+            .as_deref()
+            .map(|v| format!(" (v{v})"))
+            .unwrap_or_default();
+        toast_id = Some(format!(
+            "auto-{}-{}",
+            std::process::id(),
+            cdp::short_nonce(&ide.sha256)
+        ));
+        toast_title = Some(if is_zh {
+            format!("已自动续补 · {ctx_label} 已生效")
+        } else {
+            format!("Auto-repatched · {ctx_label} active")
+        });
+        toast_body = Some(format!("{brief}{ver}"));
+        mark_notified = true;
+        clear_auto_notice = true;
     } else if status_str == "patched"
         && should_show_toast(
             state.toast_policy,
@@ -334,33 +402,71 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
         ide_version: ide.version_hint.clone(),
         show_footer_badge: state.footer_badge,
         show_update_bar,
+        auto_repatch_secs: auto_repatch_secs.filter(|&n| n > 0),
         toast_id,
         toast_title,
         toast_body,
     };
 
     let (connected, action) = cdp::sync_overlay(&overlay);
+    let mut fire_countdown: Option<AutoRepatchPending> = None;
+    let mut cancelled_sha: Option<String> = None;
     if let Ok(mut g) = shared.lock() {
         g.cdp_connected = connected;
         if action == Some(CdpAction::DismissUpdate) {
             g.dismissed_sha = Some(ide.sha256.clone());
+            if let Some(p) = g.auto_repatch.take() {
+                cancelled_sha = Some(p.sha256);
+            }
+        } else if action == Some(CdpAction::Relaunch) {
+            g.auto_repatch = None;
+        } else if let Some(ref mut p) = g.auto_repatch {
+            if connected && !p.shown_in_cdp {
+                // Guarantee a full 4-second visible countdown once rendered inside the window.
+                p.shown_in_cdp = true;
+                p.deadline = Instant::now() + Duration::from_secs(4);
+            } else if Instant::now() >= p.deadline {
+                fire_countdown = g.auto_repatch.take();
+            }
         }
+    }
+    let mut state_dirty = false;
+    if let Some(sha) = cancelled_sha {
+        state.last_auto_relaunch_sha256 = Some(sha);
+        state_dirty = true;
+    }
+    if connected && clear_auto_notice {
+        state.last_auto_repatch_notice = false;
+        state_dirty = true;
     }
     if connected && mark_notified && state.toast_policy == ToastPolicy::OnChange {
         state.last_notified_patched_sha256 = Some(ide.sha256.clone());
+        state_dirty = true;
+    }
+    if state_dirty {
         let _ = journal::save_state(&state);
     }
     if action == Some(CdpAction::Relaunch) {
-        let cdp_on = state.preserve_cdp || relaunch::detect_cdp_active();
-        let _ = relaunch::spawn_detached_relaunch(
-            400,
-            cdp_on,
-            state.allow_partial,
-            status_str == "upgrade",
-            false,
-            &state.extra_launch_args,
-        );
+        trigger_auto_repatch(&ide.sha256, status_str == "upgrade");
+    } else if let Some(pend) = fire_countdown {
+        trigger_auto_repatch(&pend.sha256, pend.force);
     }
+}
+
+fn trigger_auto_repatch(sha256: &str, force: bool) {
+    let mut st = journal::load_state().unwrap_or_default();
+    st.last_auto_relaunch_sha256 = Some(sha256.to_string());
+    st.last_auto_repatch_notice = true;
+    let _ = journal::save_state(&st);
+    let cdp_on = st.preserve_cdp || relaunch::detect_cdp_active();
+    let _ = relaunch::spawn_detached_relaunch(
+        300,
+        cdp_on,
+        st.allow_partial,
+        force,
+        false,
+        &st.extra_launch_args,
+    );
 }
 
 /// Parse `ANTIGRAVITY_LS_ADDRESS` in bare (`127.0.0.1:12345`, `localhost:12345`, `[::1]:12345`)
@@ -550,6 +656,14 @@ fn handle_conn(
                 .map(|g| g.cdp_connected)
                 .unwrap_or(false)
                 || cdp::read_active_port().is_some();
+            let auto_secs = shared.lock().ok().and_then(|g| {
+                g.auto_repatch.as_ref().map(|p| {
+                    p.deadline
+                        .saturating_duration_since(Instant::now())
+                        .as_secs()
+                        .clamp(1, 10) as u32
+                })
+            });
             let shim_on = shim::status(None).map(|s| s.installed).unwrap_or(false);
             let payload = serde_json::json!({
                 "ok": true,
@@ -558,6 +672,7 @@ fn handle_conn(
                 "guard_mode": st.guard_mode,
                 "toast_policy": st.toast_policy,
                 "footer_badge": st.footer_badge,
+                "auto_repatch_secs": auto_secs,
                 "preserve_cdp": st.preserve_cdp,
                 "cdp_connected": cdp_on,
                 "shim_installed": shim_on,
@@ -695,6 +810,45 @@ fn handle_conn(
                 Ok(s) => write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "installed": s.installed })),
                 Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
             }
+        }
+        ("POST", "/api/cdp-enable") => {
+            if is_preview {
+                return write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "preview": true }));
+            }
+            let shortcuts = cdp::configure_shortcuts(true).ok();
+            let mut st = journal::load_state().unwrap_or_default();
+            st.preserve_cdp = true;
+            let _ = journal::save_state(&st);
+            match relaunch::spawn_detached_relaunch(
+                450,
+                true,
+                st.allow_partial,
+                false,
+                false,
+                &st.extra_launch_args,
+            ) {
+                Ok(_) => write_json(
+                    &mut stream,
+                    200,
+                    &serde_json::json!({ "ok": true, "restarting": true, "shortcuts": shortcuts }),
+                ),
+                Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
+            }
+        }
+        ("POST", "/api/cancel-auto-repatch") => {
+            let cancelled = shared.lock().ok().and_then(|mut g| {
+                let p = g.auto_repatch.take();
+                if let Some(ref pend) = p {
+                    g.dismissed_sha = Some(pend.sha256.clone());
+                }
+                p
+            });
+            if let Some(pend) = cancelled {
+                let mut st = journal::load_state().unwrap_or_default();
+                st.last_auto_relaunch_sha256 = Some(pend.sha256);
+                let _ = journal::save_state(&st);
+            }
+            write_json(&mut stream, 200, &serde_json::json!({ "ok": true }))
         }
         ("POST", "/api/toast-preview") => {
             let nonce = format!("preview-{}", journal::unix_now());

@@ -16,7 +16,6 @@
    - 未运行的 `agy` CLI：`agy-unlock apply --only cli --preset extended`
    - 正在运行的桌面端：切勿在当前 Antigravity 会话内部直接 `kill` 宿主 `language_server`（默认会拦截祖先链）。在外部终端执行 `agy-unlock relaunch`（约 3 秒自动关闭、打补丁并通过已固定 `.lnk` 快捷方式重开，避免 Win11 任务栏双图标）。
 5. **开启应用内自愈插件与 CLI 续补**：
-   - `agy-unlock plugin install`（安装原生 `AUX_PANE` 右侧面板，零系统弹窗）
-   - `agy-unlock cdp enable`（可选，仅监听 `127.0.0.1` 随机端口，启用窗口内淡出轻提示、更新操作条与底栏 `734K` 胶囊）
+   - `agy-unlock plugin install`（安装原生 `AUX_PANE` 右侧面板，默认开启桌面端 4 秒倒计时自动续补与本机 `127.0.0.1` CDP 窗口提示；传 `--no-cdp` 跳过，`agy-unlock cdp disable` 随时撤回）
    - `agy-unlock shim install`（`<1ms` 检测 `agy` CLI 更新并自动续补）
 6. **无损还原**：`agy-unlock restore` 或 `agy-unlock relaunch --restore`（逐字节校验恢复官方原始签名）

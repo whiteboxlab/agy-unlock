@@ -423,9 +423,13 @@ impl From<ToastArg> for ToastPolicy {
 pub enum PluginAction {
     /// Install native in-app side panel plugin (zero OS popups; survives updates)
     Install {
-        /// Automatically restart and re-patch once per new build without asking
-        #[arg(long)]
+        /// Automatically restart and re-patch once per new build (default)
+        #[arg(long, conflicts_with = "prompt")]
         auto: bool,
+
+        /// Only show an in-app update reminder instead of automatically restarting
+        #[arg(long, conflicts_with = "auto")]
+        prompt: bool,
 
         /// Optional in-app CDP toast policy (`on-change` [default], `always`, `off`)
         #[arg(long, value_enum, default_value_t = ToastArg::OnChange)]
@@ -435,12 +439,12 @@ pub enum PluginAction {
         #[arg(long)]
         no_badge: bool,
 
-        /// Keep `--remote-debugging-port=0` when reopening (auto-detected by default)
-        #[arg(long)]
+        /// Enable `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` on shortcuts (default)
+        #[arg(long, conflicts_with = "no_cdp")]
         cdp: bool,
 
-        /// Do not pass `--remote-debugging-port=0` when reopening
-        #[arg(long)]
+        /// Skip configuring loopback CDP (panel-only mode without in-app toast or footer text)
+        #[arg(long, conflicts_with = "cdp")]
         no_cdp: bool,
     },
     /// Remove the plugin directory, clean ~/.gemini/config/config.json, and clear any overlay

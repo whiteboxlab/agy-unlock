@@ -555,13 +555,14 @@ fn dispatch(cli: Cli) -> Result<()> {
         Commands::Plugin { action } => {
             let st = match action {
                 PluginAction::Install {
-                    auto,
+                    auto: _,
+                    prompt,
                     toast,
                     no_badge,
                     cdp: cdp_flag,
                     no_cdp,
                 } => {
-                    let mode = if auto { GuardMode::Auto } else { GuardMode::Prompt };
+                    let mode = if prompt { GuardMode::Prompt } else { GuardMode::Auto };
                     let cdp_opt = if cdp_flag {
                         Some(true)
                     } else if no_cdp {
@@ -604,33 +605,41 @@ fn dispatch(cli: Cli) -> Result<()> {
                 };
                 if is_zh() {
                     println!(
-                        "{} 应用内侧栏插件已开启（模式：{m} · 浮层提示：{tp} · 底栏胶囊：{badge}）",
+                        "{} 应用内侧栏插件已开启（模式：{m} · 轻提示：{tp} · 底栏文字：{badge}）",
                         "✓".green().bold()
                     );
-                    println!("  全部 UI 原生嵌入 Antigravity 右侧辅助栏（零 Windows 弹窗、零系统托盘气泡）。");
-                    println!("  CDP 浮层状态：{cdp_lbl}");
-                    if st.preserve_cdp {
-                        println!("  {}", "已自动保留 --remote-debugging-port=0（兼容 agy-capsule）。".dimmed());
-                    } else if cdp_stat.active_port.is_none() {
+                    println!("  全部 UI 原生嵌入 Antigravity 右侧辅助栏，更新时显示 4 秒窗口内倒计时条（零系统弹窗）。");
+                    if let Some(ref sc) = st.cdp_shortcuts_updated {
+                        println!(
+                            "  {} 已为快捷方式配置本机 CDP（{sc}，仅 127.0.0.1 随机端口；撤回：agy-unlock cdp disable）。",
+                            "·".dimmed()
+                        );
+                    } else if st.preserve_cdp {
                         println!(
                             "  {}",
-                            "如需底栏 734K 迷你胶囊与右下角淡出提示：agy-unlock cdp enable".dimmed()
+                            "已启用本机 127.0.0.1 CDP 保留（兼容 agy-capsule；撤回：agy-unlock cdp disable）。".dimmed()
                         );
                     }
-                    println!("  {}", "卸载：agy-unlock plugin uninstall".dimmed());
+                    println!("  CDP 浮层状态：{cdp_lbl}");
+                    println!("  {}", "卸载插件：agy-unlock plugin uninstall".dimmed());
                 } else {
                     println!(
-                        "{} In-app side panel plugin enabled (mode: {m} · toast: {tp} · pill: {badge}).",
+                        "{} In-app side panel plugin enabled (mode: {m} · toast: {tp} · footer: {badge}).",
                         "✓".green().bold()
                     );
-                    println!("  Renders natively inside Antigravity's right auxiliary pane (zero OS popups).");
-                    println!("  CDP overlay: {cdp_lbl}");
-                    if cdp_stat.active_port.is_none() && !st.preserve_cdp {
+                    println!("  Renders inside Antigravity's right pane with a 4s in-app auto-repatch countdown.");
+                    if let Some(ref sc) = st.cdp_shortcuts_updated {
+                        println!(
+                            "  {} Configured loopback 127.0.0.1 CDP on shortcuts ({sc}; revert: `agy-unlock cdp disable`).",
+                            "·".dimmed()
+                        );
+                    } else if st.preserve_cdp {
                         println!(
                             "  {}",
-                            "Optional toast & footer pill: run `agy-unlock cdp enable`".dimmed()
+                            "Loopback 127.0.0.1 CDP enabled (revert: `agy-unlock cdp disable`).".dimmed()
                         );
                     }
+                    println!("  CDP overlay: {cdp_lbl}");
                     println!("  {}", "Remove: agy-unlock plugin uninstall".dimmed());
                 }
                 if verbose {

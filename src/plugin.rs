@@ -1,6 +1,5 @@
 use crate::error::{Result, UnlockError};
 use crate::journal;
-use crate::relaunch;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,15 +12,15 @@ const LOGO_SVG: &str = include_str!("../assets/logo.svg");
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GuardMode {
-    /// Show an in-app Antigravity panel / optional CDP bar when an update arrives (default).
-    Prompt,
-    /// Automatically relaunch and re-apply once per newly detected binary SHA-256.
+    /// Automatically relaunch and re-apply once per newly detected binary SHA-256 (default).
     Auto,
+    /// Show an in-app Antigravity panel / optional CDP bar when an update arrives.
+    Prompt,
 }
 
 impl Default for GuardMode {
     fn default() -> Self {
-        GuardMode::Prompt
+        GuardMode::Auto
     }
 }
 
@@ -49,6 +48,7 @@ pub struct PluginStatus {
     pub toast_policy: ToastPolicy,
     pub footer_badge: bool,
     pub preserve_cdp: bool,
+    pub cdp_shortcuts_updated: Option<String>,
     pub plugin_dir: String,
     pub executable: Option<String>,
 }
@@ -120,7 +120,16 @@ pub fn install(
 
     set_config_plugin_enabled(&cfg_dir, true)?;
 
-    let cdp = preserve_cdp.unwrap_or_else(relaunch::detect_cdp_active);
+    let cdp = preserve_cdp.unwrap_or(true);
+    let isolated_test = std::env::var_os("AGY_UNLOCK_GEMINI_CONFIG")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false);
+    let cdp_shortcuts_updated = if cdp && !isolated_test {
+        crate::cdp::configure_shortcuts(true).ok()
+    } else {
+        None
+    };
+
     let mut st = journal::load_state()?;
     st.guard_mode = mode;
     st.toast_policy = toast_policy;
@@ -135,6 +144,7 @@ pub fn install(
         toast_policy,
         footer_badge,
         preserve_cdp: cdp,
+        cdp_shortcuts_updated,
         plugin_dir: pdir.to_string_lossy().into_owned(),
         executable: Some(exe.to_string_lossy().into_owned()),
     })
@@ -156,6 +166,7 @@ pub fn uninstall() -> Result<PluginStatus> {
         toast_policy: st.toast_policy,
         footer_badge: st.footer_badge,
         preserve_cdp: st.preserve_cdp,
+        cdp_shortcuts_updated: None,
         plugin_dir: pdir.to_string_lossy().into_owned(),
         executable: None,
     })
@@ -183,6 +194,7 @@ pub fn status() -> Result<PluginStatus> {
         toast_policy: st.toast_policy,
         footer_badge: st.footer_badge,
         preserve_cdp: st.preserve_cdp,
+        cdp_shortcuts_updated: None,
         plugin_dir: pdir.to_string_lossy().into_owned(),
         executable,
     })

@@ -254,6 +254,40 @@
   .btn-cta.warn { background: var(--cta-warn-bg); color: var(--cta-warn-fg); }
   .btn-cta:hover:not(:disabled) { opacity: 0.88; }
   .btn-cta:disabled { opacity: 0.5; cursor: default; }
+  .cta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn-cancel {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--ink-2);
+    border-radius: 8px;
+    height: 36px;
+    padding: 0 12px;
+    cursor: pointer;
+    font: 500 12.5px/1 var(--sans);
+    white-space: nowrap;
+    flex: none;
+    transition: background .14s ease, color .14s ease;
+  }
+  .btn-cancel:hover { background: var(--elev-hover); color: var(--ink); }
+  .btn-sub {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: var(--elev);
+    color: var(--ink);
+    border-radius: 7px;
+    height: 30px;
+    padding: 0 11px;
+    cursor: pointer;
+    font: 500 12px/1 var(--sans);
+    width: 100%;
+    transition: background .14s ease;
+  }
+  .btn-sub:hover { background: var(--elev-hover); }
   .hidden { display: none !important; }
 
   /* Single-line flat segmented preset bar */
@@ -519,7 +553,10 @@
       </div>
     </div>
 
-    <button class="btn-cta hidden" id="btnPrimary" type="button">应用并重启</button>
+    <div class="cta-row hidden" id="ctaRow">
+      <button class="btn-cta" id="btnPrimary" type="button">应用并重启</button>
+      <button class="btn-cancel hidden" id="btnCancelAuto" type="button" data-i18n="cancel">取消</button>
+    </div>
   </section>
 
   <section class="band">
@@ -561,8 +598,8 @@
     </div>
     <div class="row-list">
       <div class="s-row">
-        <span class="s-label" data-i18n="p_auto_t">自动续补</span>
-        <button class="switch" id="swAuto" type="button" role="switch" aria-checked="false" aria-label="Auto repatch"></button>
+        <span class="s-label" data-i18n="p_auto_t">桌面端自动续补</span>
+        <button class="switch" id="swAuto" type="button" role="switch" aria-checked="true" aria-label="Desktop auto-repatch"></button>
       </div>
 
       <div class="s-row">
@@ -580,11 +617,11 @@
       </div>
 
       <div class="s-row">
-        <span class="s-label" data-i18n="p_shim_t">CLI 续补</span>
-        <button class="switch" id="swShim" type="button" role="switch" aria-checked="false" aria-label="CLI shim"></button>
+        <span class="s-label" data-i18n="p_shim_t">CLI 自动续补</span>
+        <button class="switch" id="swShim" type="button" role="switch" aria-checked="false" aria-label="CLI auto-repatch"></button>
       </div>
 
-      <div class="cdp-cmd hidden" id="cdpNote"><code>agy-unlock cdp enable</code></div>
+      <button class="btn-sub hidden" id="cdpNote" type="button" data-i18n="enable_cdp">开启窗口提示</button>
     </div>
   </section>
 
@@ -607,15 +644,18 @@ const DICT = {
     m_ctx: '上下文', m_rf: '单规则', m_rb: '总预算',
     sec_preset: '档位', custom: '自定义', custom_close: '收起',
     sec_targets: '客户端', sec_auto: '设置',
-    p_auto_t: '自动续补', p_toast_t: '轻提示', p_badge_t: '底栏状态', p_shim_t: 'CLI 续补',
+    p_auto_t: '桌面端自动续补', p_toast_t: '轻提示', p_badge_t: '底栏状态', p_shim_t: 'CLI 自动续补',
     t_change: '变更', t_always: '每次', t_off: '关',
-    restore: '还原原版', restore_arm: '确认还原', test_toast: '预览提示',
+    restore: '还原原版', restore_arm: '确认还原', test_toast: '预览提示', cancel: '取消', enable_cdp: '开启窗口提示',
     st_ok: '已生效', st_partial: '部分生效', st_updated: '待续补', st_upgrade: '可升级', st_stock: '原版',
     cta_repatch: '续补并重启', cta_upgrade: '升级并重启', cta_apply_new: '应用并重启', cta_unlock: '应用并重启',
+    cta_auto_cd: 's 后自动续补 · 立即重启',
     t_desktop: 'Desktop', t_cli: 'agy CLI',
     cli_patch_btn: '补丁',
     msg_restarting: '正在重启应用…',
     msg_restoring: '正在还原并重启…',
+    msg_cdp_enabling: '已开启本机 CDP，正在重启…',
+    msg_cancelled: '已取消本次自动续补',
     msg_saved: '已保存',
     msg_toast_sent: '已触发轻提示',
     msg_toast_local: '需先运行 agy-unlock cdp enable',
@@ -626,15 +666,18 @@ const DICT = {
     m_ctx: 'Context', m_rf: 'Rule file', m_rb: 'Rules budget',
     sec_preset: 'Preset', custom: 'Custom', custom_close: 'Hide',
     sec_targets: 'Targets', sec_auto: 'Preferences',
-    p_auto_t: 'Auto-repatch', p_toast_t: 'Toast', p_badge_t: 'Footer status', p_shim_t: 'CLI shim',
+    p_auto_t: 'Desktop auto-repatch', p_toast_t: 'Toast', p_badge_t: 'Footer status', p_shim_t: 'CLI auto-repatch',
     t_change: 'Once', t_always: 'Always', t_off: 'Off',
-    restore: 'Restore', restore_arm: 'Confirm restore', test_toast: 'Preview toast',
+    restore: 'Restore', restore_arm: 'Confirm restore', test_toast: 'Preview toast', cancel: 'Cancel', enable_cdp: 'Enable in-app hints',
     st_ok: 'Active', st_partial: 'Partial', st_updated: 'Repatch', st_upgrade: 'Update', st_stock: 'Stock',
     cta_repatch: 'Repatch & Restart', cta_upgrade: 'Update & Restart', cta_apply_new: 'Apply & Restart', cta_unlock: 'Apply & Restart',
+    cta_auto_cd: 's · Restart now',
     t_desktop: 'Desktop', t_cli: 'agy CLI',
     cli_patch_btn: 'Patch',
     msg_restarting: 'Restarting…',
     msg_restoring: 'Restoring…',
+    msg_cdp_enabling: 'Loopback CDP enabled, restarting…',
+    msg_cancelled: 'Auto-repatch canceled for this build',
     msg_saved: 'Saved',
     msg_toast_sent: 'Toast shown',
     msg_toast_local: 'Run agy-unlock cdp enable first',
@@ -779,9 +822,15 @@ function render() {
   dot.className = 'dot ' + cls;
   stText.textContent = label;
 
-  btn.className = 'btn-cta' + (cls === 'warn' ? ' warn' : '') + (showCta ? '' : ' hidden');
-  btn.textContent = cta;
+  const ctaRow = document.getElementById('ctaRow');
+  const cancelBtn = document.getElementById('btnCancelAuto');
+  const cdSecs = (cls === 'warn' && typeof serverData.auto_repatch_secs === 'number' && serverData.auto_repatch_secs > 0)
+    ? serverData.auto_repatch_secs : 0;
+  ctaRow.classList.toggle('hidden', !showCta);
+  btn.className = 'btn-cta' + (cls === 'warn' ? ' warn' : '');
+  btn.textContent = cdSecs > 0 ? (cdSecs + tr('cta_auto_cd')) : cta;
   btn.disabled = false;
+  cancelBtn.classList.toggle('hidden', cdSecs <= 0);
 
   if (isPreviewDiff) {
     renderMeters(selected.context_limit, selected.rule_file_bytes, selected.rules_budget, 'ok');
@@ -960,6 +1009,30 @@ document.getElementById('swShim').addEventListener('click', async () => {
 
 document.querySelectorAll('#toastSeg button').forEach(b => {
   b.addEventListener('click', () => savePrefs({ toast_policy: b.dataset.toast }));
+});
+
+document.getElementById('btnCancelAuto').addEventListener('click', async () => {
+  try {
+    await apiFetch('/api/cancel-auto-repatch');
+    showLocalToast(tr('msg_cancelled'), 'ok');
+    refresh(false);
+  } catch (err) {
+    showLocalToast(String(err.message || err), 'err');
+  }
+});
+
+document.getElementById('cdpNote').addEventListener('click', async () => {
+  const b = document.getElementById('cdpNote');
+  b.disabled = true;
+  try {
+    const res = await apiFetch('/api/cdp-enable');
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+    showLocalToast(tr('msg_cdp_enabling'), 'ok');
+  } catch (err) {
+    b.disabled = false;
+    showLocalToast(String(err.message || err), 'err');
+  }
 });
 
 document.getElementById('btnTestToast').addEventListener('click', async () => {

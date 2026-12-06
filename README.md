@@ -15,7 +15,7 @@
   <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/rust-2.33%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/rust-2.35%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
@@ -38,7 +38,7 @@
 
 Antigravity 桌面端（`language_server`）与 `agy` CLI 在本地写死了三道默认阈值：上下文到达 **256K tokens** 触发自动压缩、单个规则文件超过 **24 KB** 截断、全部规则合计超过 **20K tokens** 丢弃，而且远端配置还会覆写本地回退值。
 
-**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.33 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
+**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.35 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
 
 <div align="center">
   <img src="assets/showcase-antigravity.png" alt="Antigravity 桌面端运行效果：右侧原生 agy-unlock 极简侧栏面板、右下角淡出轻提示与底栏 734K 已生效状态文字" width="100%" />
@@ -84,17 +84,14 @@ cargo build --release --locked
 直接输入 `agy-unlock` 会进入中英文交互引导菜单，也可以按顺序执行下面几条命令：
 
 ```powershell
-# 1. 自动关闭 Antigravity、写入默认 extended 档位（734K / 1 MiB / 128K）并重开（约 3 秒）
-agy-unlock relaunch
-
-# 2. 开启原生应用内右侧面板与更新检测（重启后在 Antigravity 右侧辅助栏打开）
+# 1. 开启原生应用内右侧面板、自动续补与本机 127.0.0.1 CDP 窗口提示（可用 --no-cdp 跳过）
 agy-unlock plugin install
 
-# 3. 为 agy CLI 开启启动前 <1ms 更新检测与自动续补（重开终端后生效）
+# 2. 为 agy CLI 开启启动前 <1ms 更新检测与自动续补（重开终端后生效）
 agy-unlock shim install
 
-# 4. 可选：在桌面快捷方式上启用本机 127.0.0.1 CDP 端口，解锁窗口内轻提示与底栏「734K 已生效」文字
-agy-unlock cdp enable
+# 3. 自动关闭 Antigravity、写入默认 extended 档位（734K / 1 MiB / 128K）并重开（约 3 秒）
+agy-unlock relaunch
 ```
 
 > 正在使用 Antigravity 时，请在**外部终端**（Windows Terminal / PowerShell / 系统终端）运行 `agy-unlock relaunch`，避免在 IDE 自身内置终端里关闭宿主进程。
@@ -143,9 +140,9 @@ agy-unlock cdp enable
 `agy-unlock plugin install` 会把插件清单与 `logo.svg` 写入 `~/.gemini/config/plugins/agy-unlock/`，无损合并 `~/.gemini/config/config.json`（保留其余插件与配置项）。整套界面运行在 Antigravity 窗口内部，包含两层：
 
 1. **原生侧栏面板（开箱即用，无需 CDP）**：由 `agy-unlock sidecar` 在 `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` 提供服务并校验 `X-Sidecar-Token`。面板通过官方 `theme-change` CSS 变量自动适配暗色/浅色主题，无框单色极简排版，直出三项生效上限（`734K / 1 MiB / 128K`）、档位切换、客户端状态、设置开关与两步确认还原。
-2. **可选本机 CDP 浮层（`agy-unlock cdp enable`）**：当 Antigravity 暴露本机 `DevToolsActivePort`（`--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`）时，自动通过纯 Rust WebSocket 注入 Shadow DOM 隔离的轻量提示，随时可用 `agy-unlock cdp disable` 撤回：
-   - **生效轻提示 Toast**：右下角短暂淡出（默认 `on-change` 仅首次解锁或版本更新后提示，可切 `always` / `off`）。
-   - **更新操作条**：检测到 Antigravity 自动更新覆盖后在右下角出现，点一下「续补并重启」即可在后台完成重打并重开。
+2. **窗口内 CDP 轻提示与倒计时（随 `plugin install` 默认开启）**：安装插件时会自动为桌面 / 开始菜单 / 任务栏快捷方式配置仅监听本机的 `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`（传 `--no-cdp` 可跳过，随时可用 `agy-unlock cdp disable` 撤回；若当时未开，侧栏也会显示「开启窗口提示」一键按钮）。通过纯 Rust WebSocket 注入 Shadow DOM 隔离的轻量提示：
+   - **生效轻提示 Toast**：右下角短暂淡出（默认 `on-change`，自动续补重启后显示 `已自动续补 · 734K 已生效`，可切 `always` / `off`）。
+   - **4 秒自动续补倒计时条**：检测到 Antigravity 更新覆盖后，先在右下角浮出 `检测到更新，4s 后自动续补重启`（带「立即重启」与「取消」按钮），避免静默重启造成误解；关闭自动续补时转为手动「续补并重启」操作条。
    - **底栏状态文字**：在输入框底栏模型选择器旁以无框极简细字显示 `734K 已生效` / `已更新 · 点此续补` / `原版 256K`（悬停展开三项上限，内建 `MutationObserver` 防止重渲染闪烁），与 `agy-capsule` 正常共存。
 
 <div align="center">
@@ -218,7 +215,7 @@ agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget
 | `agy-unlock status [-v] [--only ide\|cli]` | 查看桌面端、CLI、原生插件、CDP 浮层与 CLI Shim 状态 |
 | `agy-unlock apply [--preset <p>] [--dry-run] [--force]` | 应用或热切档位（`--dry-run` 仅预演不写盘） |
 | `agy-unlock restore [--dry-run] [--use-full-backup]` | 按 Undo Journal 逐字节还原官方签名原版 |
-| `agy-unlock plugin install [--auto] [--toast on-change\|always\|off] [--no-badge]` | 安装原生右侧栏插件（`--auto` 开启更新后自动重开一次） |
+| `agy-unlock plugin install [--prompt] [--toast on-change\|always\|off] [--no-badge]` | 安装原生右侧栏插件（默认更新后自动续补重启一次，`--prompt` 改为仅提醒） |
 | `agy-unlock plugin status \| uninstall` | 查看或彻底卸载插件并清理窗口内浮层 |
 | `agy-unlock cdp enable \| disable \| status` | 开关快捷方式上的本机 `127.0.0.1` CDP 调试参数 |
 | `agy-unlock shim install \| uninstall \| status` | 安装或移除 Shell Profile 里的 `<1ms` CLI 自动续补包装 |
@@ -274,8 +271,8 @@ agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget
 <summary><strong>Antigravity 自动更新后会怎样？</strong></summary>
 
 官方更新会覆盖 `language_server`。如果你安装了 `agy-unlock plugin install`：
-- 默认 `prompt` 模式下，重启后右侧面板标题会变为 `需续补`（开启 CDP 时右下角还会出现应用内操作条），点一下「立即续补并重启」即可在 3 秒内恢复。
-- 加了 `--auto` 参数时，每个新版本会自动重启续补一次。
+- 默认开启 `桌面端自动续补`：更新重启首次打开时先做 `dry-run` 校验，通过后自动补丁并重开一次（每个新版本最多触发 1 次）。
+- 若在面板关闭该开关或安装时传 `--prompt`，则只在右侧面板显示 `待续补`（开启 CDP 时右下角出现操作条），等你手动点「续补并重启」。
 - 如果上游改动了指令结构导致规则未匹配，严格模式会直接中止并保持原版二进制零改动。
 
 </details>
@@ -312,7 +309,7 @@ agy-unlock relaunch --restore
 
 ## English Summary
 
-**agy-unlock** is a standalone Rust binary (`2.33 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
+**agy-unlock** is a standalone Rust binary (`2.35 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
 
 It ships with a native Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` panel (dark/light theme adaptive), optional loopback CDP in-app toast / update bar / footer badge, single-icon `.lnk` relaunch on Windows 11, and a `<1ms` shell shim for `agy` CLI.
 
