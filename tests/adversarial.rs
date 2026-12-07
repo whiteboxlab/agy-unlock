@@ -1103,6 +1103,13 @@ fn toast_policy_deduplicates_on_change_and_migrates_legacy_state_json() {
     assert!(n1.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
     assert_eq!(n3.len(), 8);
     assert_ne!(n1, n3);
+
+    use agy_unlock::cdp::{parse_cdp_action, CdpAction};
+    assert_eq!(parse_cdp_action(Some("relaunch")), Some(CdpAction::Relaunch));
+    assert_eq!(parse_cdp_action(Some("dismiss")), Some(CdpAction::DismissUpdate));
+    assert_eq!(parse_cdp_action(Some("hide_badge")), Some(CdpAction::HideFooterBadge));
+    assert_eq!(parse_cdp_action(Some("unknown")), None);
+    assert_eq!(parse_cdp_action(None), None);
 }
 
 #[test]

@@ -30,10 +30,10 @@
 
     <!-- Version badge -->
     <rect x="68" y="13" width="66" height="26" rx="13" fill="#D1FAE5" stroke="#6EE7B7" stroke-width="1"/>
-    <text x="101" y="30" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#065F46">v0.3.3</text>
+    <text x="101" y="30" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="600" fill="#065F46">v0.3.4</text>
 
     <rect x="144" y="13" width="122" height="26" rx="13" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
-    <text x="205" y="30" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#334155">Rust 2.35 MB</text>
+    <text x="205" y="30" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" font-weight="500" fill="#334155">Rust 2.36 MB</text>
 
     <!-- Main wordmark -->
     <text x="0" y="114" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="58" font-weight="700" letter-spacing="-1.6" fill="#0F172A">agy-unlock</text>

@@ -42,6 +42,17 @@ struct CdpTarget {
 pub enum CdpAction {
     Relaunch,
     DismissUpdate,
+    HideFooterBadge,
+}
+
+/// Map the string polled from `window.__agyUnlockPendingAction` to a typed action.
+pub fn parse_cdp_action(raw: Option<&str>) -> Option<CdpAction> {
+    match raw {
+        Some("relaunch") => Some(CdpAction::Relaunch),
+        Some("dismiss") => Some(CdpAction::DismissUpdate),
+        Some("hide_badge") => Some(CdpAction::HideFooterBadge),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,11 +114,7 @@ pub fn sync_overlay(state: &OverlayState) -> (bool, Option<CdpAction>) {
         if let Ok(val) = cdp_eval(port, &ws_path, &expr) {
             connected_any = true;
             if action.is_none() {
-                match val.as_deref() {
-                    Some("relaunch") => action = Some(CdpAction::Relaunch),
-                    Some("dismiss") => action = Some(CdpAction::DismissUpdate),
-                    _ => {}
-                }
+                action = parse_cdp_action(val.as_deref());
             }
         }
     }
@@ -124,8 +131,12 @@ pub fn cleanup_overlay() {
     };
     let expr = r#"(() => {
       if (window.__agyUnlockObserver) { try { window.__agyUnlockObserver.disconnect(); } catch {} delete window.__agyUnlockObserver; }
+      if (window.__agyUnlockCdTimer) { clearInterval(window.__agyUnlockCdTimer); delete window.__agyUnlockCdTimer; }
+      if (window.__agyUnlockTipTimer) { clearTimeout(window.__agyUnlockTipTimer); delete window.__agyUnlockTipTimer; }
       delete window.__agyUnlockState;
       delete window.__agyUnlockMount;
+      delete window.__agyUnlockShowTip;
+      delete window.__agyUnlockHideTip;
       document.querySelectorAll('#agy-unlock-overlay-host, [data-agy-unlock-pill]').forEach(el => el.remove());
       delete window.__agyUnlockPendingAction;
       return 'ok';
@@ -436,13 +447,22 @@ fn build_overlay_script(state_json: &str) -> String {
   const lum = m ? (0.299 * +m[1] + 0.587 * +m[2] + 0.114 * +m[3]) : 16;
   const dark = lum < 140;
 
+  if (window.__agyUnlockPendingAction === 'hide_badge') {{
+    S.show_footer_badge = false;
+  }}
+
   let host = document.getElementById('agy-unlock-overlay-host');
   if (!host) {{
     host = document.createElement('div');
     host.id = 'agy-unlock-overlay-host';
     host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;';
     document.documentElement.appendChild(host);
-    const sr = host.attachShadow({{ mode: 'open' }});
+    host.attachShadow({{ mode: 'open' }});
+  }}
+  const sr = host.shadowRoot;
+  if (host.dataset.ver !== '2') {{
+    host.dataset.ver = '2';
+    document.querySelectorAll('[data-agy-unlock-pill]').forEach(p => p.remove());
     sr.innerHTML = `<style>
       :host {{ all: initial; font-family: 'Inter','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }}
       .stack {{ position:fixed; right:18px; bottom:54px; display:flex; flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none; }}
@@ -482,20 +502,30 @@ fn build_overlay_script(state_json: &str) -> String {
       .x:hover {{ background:var(--hov); color:var(--fg); }}
       .tip {{
         position:fixed; left:0; top:0; pointer-events:none;
-        padding:6px 10px; border-radius:8px;
+        padding:7px 10px; border-radius:8px;
         background:var(--bg); border:1px solid var(--bd); color:var(--fg);
         box-shadow:0 10px 26px -10px rgba(0,0,0,var(--sh));
+        backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
         font-size:11px; line-height:1.45; white-space:nowrap;
         font-variant-numeric:tabular-nums;
         opacity:0; transform:translateY(3px); transition:opacity .12s ease, transform .12s ease;
       }}
-      .tip.show {{ opacity:1; transform:translateY(0); }}
+      .tip::after {{ content:''; position:absolute; left:0; right:0; top:100%; height:12px; }}
+      .tip.show {{ opacity:1; transform:translateY(0); pointer-events:auto; }}
+      .tip-head {{ display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:2px; }}
       .tip b {{ font-weight:600; color:var(--fg); }}
-      .tip span {{ color:var(--mut); }}
+      .tip-body {{ color:var(--mut); display:block; }}
+      .tip-hide {{
+        appearance:none; border:none; background:transparent; color:var(--mut);
+        height:18px; padding:0 5px; margin-right:-4px; border-radius:4px; cursor:pointer;
+        font:500 10.5px/1 'Inter','PingFang SC','Microsoft YaHei',system-ui,sans-serif;
+        display:inline-flex; align-items:center; gap:2px;
+        transition:background .12s ease, color .12s ease;
+      }}
+      .tip-hide:hover {{ background:var(--hov); color:var(--fg); }}
     </style><div class="stack" id="stack"></div><div class="tip" id="tip"></div>`;
   }}
 
-  const sr = host.shadowRoot;
   host.style.setProperty('--bg', dark ? 'rgba(17, 17, 19, 0.94)' : 'rgba(255, 255, 255, 0.96)');
   host.style.setProperty('--bd', dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.10)');
   host.style.setProperty('--fg', dark ? '#F4F4F5' : '#111827');
@@ -613,26 +643,77 @@ fn build_overlay_script(state_json: &str) -> String {
   // 3. Seamless borderless inline composer footer status (matches Antigravity's native toolbar typography)
   //    Persist latest state + attach a single rAF-throttled MutationObserver so React re-renders never flicker.
   window.__agyUnlockState = {{ S, isZh, dark }};
+  const cancelTipHide = () => {{
+    if (window.__agyUnlockTipTimer) {{ clearTimeout(window.__agyUnlockTipTimer); delete window.__agyUnlockTipTimer; }}
+  }};
+  const hideTipNow = () => {{
+    cancelTipHide();
+    if (tip) tip.classList.remove('show');
+  }};
+  const scheduleHideTip = () => {{
+    cancelTipHide();
+    window.__agyUnlockTipTimer = setTimeout(() => {{
+      if (tip) tip.classList.remove('show');
+    }}, 180);
+  }};
+  if (tip && !tip.dataset.bound) {{
+    tip.dataset.bound = '1';
+    tip.addEventListener('mouseenter', cancelTipHide);
+    tip.addEventListener('mouseleave', scheduleHideTip);
+  }}
+  const showToastLocal = (title, body, ms) => {{
+    const old = sr.getElementById('agy-toast');
+    if (old) old.remove();
+    const t = document.createElement('div');
+    t.id = 'agy-toast';
+    t.className = 'card';
+    t.innerHTML = `<span class="dot ok"></span><div class="copy"><div class="ttl"></div><div class="sub"></div></div><button class="x" aria-label="Close">×</button>`;
+    t.querySelector('.ttl').textContent = title;
+    t.querySelector('.sub').textContent = body;
+    const close = () => {{ t.classList.remove('show'); setTimeout(() => t.remove(), 220); }};
+    t.querySelector('.x').addEventListener('click', close);
+    stack.appendChild(t);
+    requestAnimationFrame(() => t.classList.add('show'));
+    setTimeout(close, ms);
+  }};
   const showTip = (anchor) => {{
     const cur = window.__agyUnlockState;
     if (!cur || !tip) return;
+    cancelTipHide();
     const r = anchor.getBoundingClientRect();
     const st = cur.S;
     const head = st.status === 'updated' || st.status === 'upgrade'
       ? (cur.isZh ? '点击立即续补并重启' : 'Click to repatch & restart')
       : ('agy-unlock v' + st.version);
-    tip.innerHTML = `<b></b><br/><span></span>`;
+    tip.innerHTML = `<div class="tip-head"><b></b><button class="tip-hide" type="button"></button></div><span class="tip-body"></span>`;
     tip.querySelector('b').textContent = head;
-    tip.querySelector('span').textContent = st.brief;
+    tip.querySelector('.tip-body').textContent = st.brief;
+    const hb = tip.querySelector('.tip-hide');
+    hb.textContent = cur.isZh ? '隐藏' : 'Hide';
+    hb.setAttribute('aria-label', cur.isZh ? '隐藏底栏状态文字' : 'Hide footer status');
+    hb.addEventListener('click', (ev) => {{
+      ev.stopPropagation();
+      hideTipNow();
+      if (window.__agyUnlockState) window.__agyUnlockState.S.show_footer_badge = false;
+      document.querySelectorAll('[data-agy-unlock-pill]').forEach(p => p.remove());
+      window.__agyUnlockPendingAction = 'hide_badge';
+      showToastLocal(
+        cur.isZh ? '已隐藏底栏状态' : 'Footer status hidden',
+        cur.isZh ? '可随时在右侧面板「底栏状态」重新开启' : 'Re-enable anytime in the agy-unlock side panel',
+        3200
+      );
+    }});
     tip.classList.add('show');
-    const tw = tip.offsetWidth || 180;
-    const th = tip.offsetHeight || 38;
+    const tw = tip.offsetWidth || 200;
+    const th = tip.offsetHeight || 42;
     const left = Math.max(10, Math.min(window.innerWidth - tw - 10, r.left + r.width / 2 - tw / 2));
     const top = Math.max(10, r.top - th - 8);
     tip.style.left = left + 'px';
     tip.style.top = top + 'px';
   }};
-  const hideTip = () => {{ if (tip) tip.classList.remove('show'); }};
+  const hideTip = hideTipNow;
+  window.__agyUnlockShowTip = showTip;
+  window.__agyUnlockHideTip = scheduleHideTip;
 
   window.__agyUnlockMount = () => {{
     const cur = window.__agyUnlockState;
@@ -668,15 +749,15 @@ fn build_overlay_script(state_json: &str) -> String {
           if (!c) return;
           const w = c.S.status === 'updated' || c.S.status === 'upgrade';
           el.style.color = w ? (c.dark ? '#FCD34D' : '#92400E') : (c.dark ? 'rgba(244,244,245,0.88)' : 'rgba(17,24,39,0.88)');
-          showTip(el);
+          if (window.__agyUnlockShowTip) window.__agyUnlockShowTip(el);
         }});
         el.addEventListener('mouseleave', () => {{
           const c = window.__agyUnlockState;
           if (c) {{
             const w = c.S.status === 'updated' || c.S.status === 'upgrade';
-            el.style.color = w ? (c.dark ? '#FBBF24' : '#B45309') : (c.dark ? 'rgba(244,244,245,0.50)' : 'rgba(17,24,39,0.52)');
+            el.style.color = w ? (c.dark ? '#FBBF24' : '#B45309') : (c.dark ? 'rgba(244,244,245,0.52)' : 'rgba(17,24,39,0.54)');
           }}
-          hideTip();
+          if (window.__agyUnlockHideTip) window.__agyUnlockHideTip();
         }});
         el.addEventListener('click', () => {{
           const cst = el.dataset.agyStatus || '';

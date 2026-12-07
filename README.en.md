@@ -15,7 +15,7 @@
   <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/rust-2.35%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/rust-2.36%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
@@ -38,7 +38,7 @@
 
 Stock **Antigravity Desktop** (`language_server`) and **`agy` CLI** enforce three hardcoded local ceilings: automatic context compaction at **256K tokens**, per-file rule truncation at **24 KB**, and an aggregate rules budget of **20K tokens**, along with remote experiment flags that override local fallbacks.
 
-**agy-unlock** is a standalone Rust binary (**2.35 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
+**agy-unlock** is a standalone Rust binary (**2.36 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
 
 <div align="center">
   <img src="assets/showcase-antigravity.png" alt="Antigravity Desktop with native monochrome agy-unlock auxiliary side panel, soft in-app toast, and borderless inline 734K active footer text" width="100%" />
@@ -139,7 +139,7 @@ Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.
 2. **In-App CDP Overlays (enabled automatically with `plugin install`)**: Configures strictly loopback `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` on shortcuts (skip with `--no-cdp`, revert anytime with `agy-unlock cdp disable`, or click **Enable in-app hints** inside the side panel). A pure-Rust WebSocket client injects Shadow-DOM-isolated elements:
    - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`Auto-repatched · 734K active` right after an automatic update heal; `on-change` default, or `always` / `off`).
    - **4s Auto-Repatch Countdown Bar**: When an upstream update lands, shows `Update detected — repatching in 4s` with **Restart** and **Cancel** buttons so relaunches never look like a crash; switches to a manual **Patch & Restart** bar when auto-repatch is turned off.
-   - **Inline Footer Status**: Borderless muted toolbar text beside the model picker (`734K active` / `Update · Repatch` / `256K stock`) with a hover detail card and a `MutationObserver` to stay steady across React re-renders; coexists cleanly with `agy-capsule`.
+   - **Inline Footer Status**: Borderless muted toolbar text beside the model picker (`734K active` / `Update · Repatch` / `256K stock`) with a hover detail card containing a one-click **Hide** button (re-enable anytime from the side panel) and a `MutationObserver` to stay steady across React re-renders; coexists cleanly with `agy-capsule`.
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="Dark theme, light theme, update-ready state, and optional CDP in-app overlays" width="100%" />

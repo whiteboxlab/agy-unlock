@@ -431,6 +431,10 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
         }
     }
     let mut state_dirty = false;
+    if action == Some(CdpAction::HideFooterBadge) {
+        state.footer_badge = false;
+        state_dirty = true;
+    }
     if let Some(sha) = cancelled_sha {
         state.last_auto_relaunch_sha256 = Some(sha);
         state_dirty = true;

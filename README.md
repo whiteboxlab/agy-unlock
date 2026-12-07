@@ -15,7 +15,7 @@
   <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/rust-2.35%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/rust-2.36%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
@@ -38,7 +38,7 @@
 
 Antigravity 桌面端（`language_server`）与 `agy` CLI 在本地写死了三道默认阈值：上下文到达 **256K tokens** 触发自动压缩、单个规则文件超过 **24 KB** 截断、全部规则合计超过 **20K tokens** 丢弃，而且远端配置还会覆写本地回退值。
 
-**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.35 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
+**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.36 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
 
 <div align="center">
   <img src="assets/showcase-antigravity.png" alt="Antigravity 桌面端运行效果：右侧原生 agy-unlock 极简侧栏面板、右下角淡出轻提示与底栏 734K 已生效状态文字" width="100%" />
@@ -143,7 +143,7 @@ agy-unlock relaunch
 2. **窗口内 CDP 轻提示与倒计时（随 `plugin install` 默认开启）**：安装插件时会自动为桌面 / 开始菜单 / 任务栏快捷方式配置仅监听本机的 `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1`（传 `--no-cdp` 可跳过，随时可用 `agy-unlock cdp disable` 撤回；若当时未开，侧栏也会显示「开启窗口提示」一键按钮）。通过纯 Rust WebSocket 注入 Shadow DOM 隔离的轻量提示：
    - **生效轻提示 Toast**：右下角短暂淡出（默认 `on-change`，自动续补重启后显示 `已自动续补 · 734K 已生效`，可切 `always` / `off`）。
    - **4 秒自动续补倒计时条**：检测到 Antigravity 更新覆盖后，先在右下角浮出 `检测到更新，4s 后自动续补重启`（带「立即重启」与「取消」按钮），避免静默重启造成误解；关闭自动续补时转为手动「续补并重启」操作条。
-   - **底栏状态文字**：在输入框底栏模型选择器旁以无框极简细字显示 `734K 已生效` / `已更新 · 点此续补` / `原版 256K`（悬停展开三项上限，内建 `MutationObserver` 防止重渲染闪烁），与 `agy-capsule` 正常共存。
+   - **底栏状态文字**：在输入框底栏模型选择器旁以无框极简细字显示 `734K 已生效` / `已更新 · 点此续补` / `原版 256K`（悬停展开三项上限，支持点卡片右上角「隐藏」直接关闭，随时可在右侧面板重新开启；内建 `MutationObserver` 防止重渲染闪烁），与 `agy-capsule` 正常共存。
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="暗色主题、浅色主题、更新待续补态及三种本机 CDP 浮层" width="100%" />
@@ -309,7 +309,7 @@ agy-unlock relaunch --restore
 
 ## English Summary
 
-**agy-unlock** is a standalone Rust binary (`2.35 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
+**agy-unlock** is a standalone Rust binary (`2.36 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
 
 It ships with a native Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` panel (dark/light theme adaptive), optional loopback CDP in-app toast / update bar / footer badge, single-icon `.lnk` relaunch on Windows 11, and a `<1ms` shell shim for `agy` CLI.
 
