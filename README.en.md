@@ -15,7 +15,7 @@
   <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/rust-2.36%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/rust-2.31%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
@@ -38,7 +38,7 @@
 
 Stock **Antigravity Desktop** (`language_server`) and **`agy` CLI** enforce three hardcoded local ceilings: automatic context compaction at **256K tokens**, per-file rule truncation at **24 KB**, and an aggregate rules budget of **20K tokens**, along with remote experiment flags that override local fallbacks.
 
-**agy-unlock** is a standalone Rust binary (**2.36 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
+**agy-unlock** is a standalone Rust binary (**2.31 MB** on Windows x64, zero runtime dependencies) that resolves the Go symbol table and re-encodes those exact threshold instructions in place. The default `extended` preset touches **10 hunks / 34 bytes**, writes a **~3.7 KB** JSON undo journal for bit-exact SHA-256 signature restoration, hot-swaps running binaries cleanly without force-closing your IDE, and embeds all status checks, preset switching, and update prompts directly inside Antigravity.
 
 <div align="center">
   <img src="assets/showcase-antigravity.png" alt="Antigravity Desktop with native monochrome agy-unlock auxiliary side panel, soft in-app toast, and borderless inline 734K active footer text" width="100%" />
@@ -90,7 +90,17 @@ agy-unlock plugin install
 agy-unlock shim install
 ```
 
-> `agy-unlock` never force-closes your IDE: on Desktop, simply **restart Antigravity manually** when convenient (stale `.agy-old` files are auto-cleaned on next boot). For `agy` CLI, new sessions pick up the patch immediately and the shell shim auto-heals updates in `<1ms` before launch.
+> `agy-unlock` never force-closes your IDE: on Desktop, simply **restart Antigravity manually** when convenient (stale `.agy-old` files are auto-cleaned on next boot).
+
+#### CLI-Only Users (without Antigravity Desktop)
+
+```powershell
+# 1. Hot-patch `agy` CLI directly (works even while other `agy` sessions run; new sessions use it immediately)
+agy-unlock apply --only cli
+
+# 2. Install the <1ms shell shim (reopen terminal; auto-heals future `agy` updates with a 1-line stderr notice)
+agy-unlock shim install
+```
 
 ---
 
@@ -143,7 +153,7 @@ Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="Dark theme, light theme, update-ready state, and optional CDP in-app overlays" width="100%" />
-  <p><sub>Top: native AUX_PANE panel (dark, light, update-ready) — Bottom: optional loopback CDP overlay components</sub></p>
+  <p><sub>Top: native AUX_PANE panel (dark, light, hot-patched awaiting restart) — Bottom: optional loopback CDP overlay components</sub></p>
 </div>
 
 ---
@@ -239,10 +249,10 @@ Every subcommand accepts `--json`, `-v` / `--verbose` (paths, SHA-256 digests, a
 
 | Target | Prebuilt Release | Verification |
 | --- | :---: | --- |
-| Windows `x86_64` | Yes (`+crt-static`) | **Live-verified** on Desktop `v44.9.1` (`210 MB`) & CLI `v1.5.24` (`241 MB`); 10 hunks / 34 B; `restore` returns `Valid` Authenticode signature |
+| Windows `x86_64` | Yes (`+crt-static`) | **Live-verified** on Desktop `v44.9.1` (`223 MB`) & CLI `v1.5.24` (`281 MB`); 10 hunks / 34 B; live NTFS hot-swap + `restore` returns `Valid` Authenticode signature |
 | Windows `aarch64` | Yes | Cross-compiled in GitHub Actions |
 | macOS `aarch64` / `x86_64` | Yes | Built in GitHub Actions + covered by synthetic ARM64 / x86-64 tests (includes ad-hoc `codesign`) |
-| Linux `x86_64` / `aarch64` | Yes | Built in GitHub Actions + 19 synthetic ELF64 adversarial tests passing |
+| Linux `x86_64` / `aarch64` | Yes | Built in GitHub Actions + 22 adversarial tests passing (incl. live hot-swap & delayed-TCP tests) |
 
 ---
 

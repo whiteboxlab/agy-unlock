@@ -114,7 +114,7 @@
     <text x="68" y="36" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Antigravity 桌面端</text>
     <text x="68" y="57" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">language_server（App v44.9.1）</text>
     <rect x="352" y="27" width="76" height="26" rx="6" fill="#E8EEF5"/>
-    <text x="390" y="44" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="600" fill="#1E293B">210 MB</text>
+    <text x="390" y="44" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="600" fill="#1E293B">223 MB</text>
   </g>
 
   <!-- Card 1B: agy CLI -->
@@ -311,16 +311,16 @@
     <rect x="14" y="16" width="32" height="32" rx="6" fill="#FEF7EC" stroke="#FCD34D" stroke-width="1"/>
     <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1zcGFya2xlcyIKICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgd2lkdGg9IjI0IgogIGhlaWdodD0iMjQiCiAgdmlld0JveD0iMCAwIDI0IDI0IgogIGZpbGw9Im5vbmUiCiAgc3Ryb2tlPSIjQzI3MDE4IgogIHN0cm9rZS13aWR0aD0iMiIKICBzdHJva2UtbGluZWNhcD0icm91bmQiCiAgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIKPgogIDxwYXRoIGQ9Ik0xMS4wMTcgMi44MTRhMSAxIDAgMCAxIDEuOTY2IDBsMS4wNTEgNS41NThhMiAyIDAgMCAwIDEuNTk0IDEuNTk0bDUuNTU4IDEuMDUxYTEgMSAwIDAgMSAwIDEuOTY2bC01LjU1OCAxLjA1MWEyIDIgMCAwIDAtMS41OTQgMS41OTRsLTEuMDUxIDUuNTU4YTEgMSAwIDAgMS0xLjk2NiAwbC0xLjA1MS01LjU1OGEyIDIgMCAwIDAtMS41OTQtMS41OTRsLTUuNTU4LTEuMDUxYTEgMSAwIDAgMSAwLTEuOTY2bDUuNTU4LTEuMDUxYTIgMiAwIDAgMCAxLjU5NC0xLjU5NHoiIC8+CiAgPHBhdGggZD0iTTIwIDJ2NCIgLz4KICA8cGF0aCBkPSJNMjIgNGgtNCIgLz4KICA8Y2lyY2xlIGN4PSI0IiBjeT0iMjAiIHI9IjIiIC8+Cjwvc3ZnPg=="/>
     <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">可选 CDP 窗口内浮层</text>
-    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">Shadow DOM 轻提示与底栏胶囊</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">Shadow DOM 轻提示与底栏状态文字</text>
   </g>
 
-  <!-- Card 4C: Detached Relaunch Worker -->
+  <!-- Card 4C: Zero-Kill Hot-Swap Engine -->
   <g transform="translate(708, 770)">
     <rect x="0" y="0" width="388" height="64" rx="8" fill="#FFFFFF" stroke="#C27018" stroke-width="1.3"/>
     <rect x="14" y="16" width="32" height="32" rx="6" fill="#FEF7EC" stroke="#FCD34D" stroke-width="1"/>
     <image x="18" y="20" width="24" height="24" href="data:image/svg+xml;base64,PCEtLSBAbGljZW5zZSBsdWNpZGUtc3RhdGljIHYxLjg4LjAgLSBJU0MgLS0+CjxzdmcKICBjbGFzcz0ibHVjaWRlIGx1Y2lkZS1yZWZyZXNoLWN3IgogIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIKICB3aWR0aD0iMjQiCiAgaGVpZ2h0PSIyNCIKICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgZmlsbD0ibm9uZSIKICBzdHJva2U9IiNDMjcwMTgiCiAgc3Ryb2tlLXdpZHRoPSIyIgogIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIKICBzdHJva2UtbGluZWpvaW49InJvdW5kIgo+CiAgPHBhdGggZD0iTTMgMTJhOSA5IDAgMCAxIDktOSA5Ljc1IDkuNzUgMCAwIDEgNi43NCAyLjc0TDIxIDgiIC8+CiAgPHBhdGggZD0iTTIxIDN2NWgtNSIgLz4KICA8cGF0aCBkPSJNMjEgMTJhOSA5IDAgMCAxLTkgOSA5Ljc1IDkuNzUgMCAwIDEtNi43NC0yLjc0TDMgMTYiIC8+CiAgPHBhdGggZD0iTTggMTZIM3Y1IiAvPgo8L3N2Zz4="/>
-    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">独立重启 Worker</text>
-    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">多进程等待并通过 .lnk 合并图标</text>
+    <text x="58" y="27" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="14" font-weight="700" fill="#0F172A">运行中热替换引擎</text>
+    <text x="58" y="48" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="12" fill="#475569">NTFS .agy-old 让位 / POSIX 原子替换</text>
   </g>
 
   <!-- Card 4D: CLI Shell Shim -->
@@ -361,7 +361,7 @@
 
   <g>
     <rect x="1220" y="107" width="152" height="22" rx="4" fill="#FFFFFF" stroke="#FCD34D" stroke-width="0.9"/>
-    <text x="1296" y="122" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#874A0B">relaunch / shim 续补</text>
+    <text x="1296" y="122" text-anchor="middle" font-family="'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif" font-size="11.5" font-weight="600" fill="#874A0B">热替换 / shim 续补</text>
   </g>
 
   <g>

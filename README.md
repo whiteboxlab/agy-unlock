@@ -15,7 +15,7 @@
   <a href="https://github.com/whiteboxlab/agy-unlock/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/whiteboxlab/agy-unlock/ci.yml?style=flat-square&label=CI" alt="CI" />
   </a>
-  <img src="https://img.shields.io/badge/rust-2.36%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
+  <img src="https://img.shields.io/badge/rust-2.31%20MB%20single%20binary-1E293B?style=flat-square&logo=rust&logoColor=white" alt="Rust Single Binary" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat-square" alt="Platforms" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square" alt="MIT License" />
@@ -38,7 +38,7 @@
 
 Antigravity 桌面端（`language_server`）与 `agy` CLI 在本地写死了三道默认阈值：上下文到达 **256K tokens** 触发自动压缩、单个规则文件超过 **24 KB** 截断、全部规则合计超过 **20K tokens** 丢弃，而且远端配置还会覆写本地回退值。
 
-**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.36 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部。
+**agy-unlock** 是一个纯 Rust 编写的静态单文件工具（Windows x64 仅 **2.31 MB**，零运行时依赖），直接定位 Go 符号表并原地重编码这几处本地阈值指令。默认 `extended` 档位只改 **10 处指令 / 34 字节**，生成约 **3.7 KB** 的 JSON 回滚日志，随时可以逐字节恢复官方原始签名。所有状态查看、档位切换与更新提醒都直接嵌在 Antigravity 窗口内部，支持运行中无感热替换，绝不强关软件。
 
 <div align="center">
   <img src="assets/showcase-antigravity.png" alt="Antigravity 桌面端运行效果：右侧原生 agy-unlock 极简侧栏面板、右下角淡出轻提示与底栏 734K 已生效状态文字" width="100%" />
@@ -94,7 +94,17 @@ agy-unlock plugin install
 agy-unlock shim install
 ```
 
-> 写入补丁后不会强关你的软件：桌面端在你方便时**手动重启 Antigravity** 即可生效（旧文件会在下次启动时自动清理）；纯 `agy` CLI 用户新开会话立即生效，装好 `shim` 后以后每次遇到 `agy` 更新都会在启动前 `<1ms` 自动补好并在 stderr 提示。
+> 写入补丁后不会强关你的软件：桌面端在你方便时**手动重启 Antigravity** 即可生效（旧文件会在下次启动时自动清理）。
+
+#### 纯 `agy` CLI 用户（不装桌面端）
+
+```powershell
+# 1. 直接热补丁 agy CLI（即使后台开着别的 agy 会话也能写入，新会话立即生效）
+agy-unlock apply --only cli
+
+# 2. 开启启动前 <1ms 自动续补（重开终端生效；遇到 agy 更新自动补好并在 stderr 输出一行提示）
+agy-unlock shim install
+```
 
 ---
 
@@ -147,7 +157,7 @@ agy-unlock shim install
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="暗色主题、浅色主题、更新待续补态及三种本机 CDP 浮层" width="100%" />
-  <p><sub>上：原生 AUX_PANE 面板三种状态（暗色 / 浅色自动适配 / 更新待续补）　下：可选本机 CDP 窗口内浮层组件</sub></p>
+  <p><sub>上：原生 AUX_PANE 面板三种状态（暗色 / 浅色自动适配 / 热写入待重启）　下：可选本机 CDP 窗口内浮层组件</sub></p>
 </div>
 
 ---
@@ -243,10 +253,10 @@ agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget
 
 | 平台 / 架构 | Release 预编译 | 验证状态 |
 | --- | :---: | --- |
-| Windows `x86_64` | 是（`+crt-static`） | **实机全链路验证**：Desktop `v44.9.1`（`210 MB`）与 CLI `v1.5.24`（`241 MB`），10 hunks / 34 B，还原后 Authenticode 签名恢复 `Valid` |
+| Windows `x86_64` | 是（`+crt-static`） | **实机全链路验证**：Desktop `v44.9.1`（`223 MB`）与 CLI `v1.5.24`（`281 MB`），10 hunks / 34 B，运行中 NTFS 热替换 + 还原后 Authenticode 签名恢复 `Valid` |
 | Windows `aarch64` | 是 | GitHub Actions 交叉编译通过 |
 | macOS `aarch64` / `x86_64` | 是 | GitHub Actions 编译通过 + 合成 ARM64 / x86-64 对抗测试覆盖（支持 `codesign` ad-hoc 重签） |
-| Linux `x86_64` / `aarch64` | 是 | GitHub Actions 编译通过 + 19 项合成 ELF64 对抗测试全绿 |
+| Linux `x86_64` / `aarch64` | 是 | GitHub Actions 编译通过 + 22 项对抗测试全绿（含运行中热替换与延迟连接压测） |
 
 ---
 
@@ -302,7 +312,7 @@ agy-unlock restore
 
 ## English Summary
 
-**agy-unlock** is a standalone Rust binary (`2.36 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
+**agy-unlock** is a standalone Rust binary (`2.31 MB` on Windows x64, zero runtime dependencies) for tuning local context auto-compaction and rules truncation limits in both **Antigravity Desktop** (`language_server`) and **`agy` CLI** — raising the stock `256K` context / `24 KB` single rule / `20K` rules budget ceilings to `734K` / `1 MiB` / `128K` (or `512K` / `820K` / custom) while updating **10 hunks / 34 bytes** with a `~3.7 KB` lossless JSON undo journal for bit-exact signature restoration.
 
 It ships with zero-kill in-place hot-patching (renames running Windows executables aside to `.agy-old` and cleans them up on next start; atomic POSIX `rename` on macOS/Linux), a native Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` panel (dark/light theme adaptive), optional loopback CDP in-app toast / footer status, and a `<1ms` shell shim for `agy` CLI.
 

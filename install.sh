@@ -53,7 +53,8 @@ fi
 
 mkdir -p "$INSTALL_DIR"
 tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR"
-install -m 0755 "$TMP_DIR/agy-unlock" "$INSTALL_DIR/agy-unlock"
+chmod 0755 "$TMP_DIR/agy-unlock"
+mv -f "$TMP_DIR/agy-unlock" "$INSTALL_DIR/agy-unlock"
 
 echo ""
 echo "✓ Installed: $INSTALL_DIR/agy-unlock"
