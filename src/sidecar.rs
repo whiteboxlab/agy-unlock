@@ -680,6 +680,7 @@ fn handle_conn(
                 "preserve_cdp": st.preserve_cdp,
                 "cdp_connected": cdp_on,
                 "shim_installed": shim_on,
+                "last_relaunch_error": st.last_relaunch_error,
                 "saved_profile": st.saved_profile.unwrap_or_default(),
                 "targets": targets,
             });
@@ -722,9 +723,13 @@ fn handle_conn(
             }
             match parse_profile_body(&body) {
                 Ok(prof) => {
+                    if let Ok(mut g) = shared.lock() {
+                        g.auto_repatch = None;
+                    }
                     let mut st = journal::load_state().unwrap_or_default();
                     st.saved_profile = Some(prof);
                     st.last_auto_relaunch_sha256 = None;
+                    st.last_relaunch_error = None;
                     if let Err(e) = journal::save_state(&st) {
                         return write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() }));
                     }
@@ -782,7 +787,12 @@ fn handle_conn(
             if is_preview {
                 return write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "preview": true }));
             }
-            let st = journal::load_state().unwrap_or_default();
+            if let Ok(mut g) = shared.lock() {
+                g.auto_repatch = None;
+            }
+            let mut st = journal::load_state().unwrap_or_default();
+            st.last_relaunch_error = None;
+            let _ = journal::save_state(&st);
             let cdp_on = st.preserve_cdp || relaunch::detect_cdp_active();
             match relaunch::spawn_detached_relaunch(
                 500,
@@ -819,9 +829,13 @@ fn handle_conn(
             if is_preview {
                 return write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "preview": true }));
             }
+            if let Ok(mut g) = shared.lock() {
+                g.auto_repatch = None;
+            }
             let shortcuts = cdp::configure_shortcuts(true).ok();
             let mut st = journal::load_state().unwrap_or_default();
             st.preserve_cdp = true;
+            st.last_relaunch_error = None;
             let _ = journal::save_state(&st);
             match relaunch::spawn_detached_relaunch(
                 450,

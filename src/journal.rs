@@ -101,6 +101,8 @@ pub struct AppState {
     #[serde(default)]
     pub last_auto_repatch_notice: bool,
     #[serde(default)]
+    pub last_relaunch_error: Option<String>,
+    #[serde(default)]
     pub pending: Vec<PendingEntry>,
 }
 
@@ -120,6 +122,7 @@ impl Default for AppState {
             extra_launch_args: Vec::new(),
             last_auto_relaunch_sha256: None,
             last_auto_repatch_notice: false,
+            last_relaunch_error: None,
             pending: Vec::new(),
         }
     }

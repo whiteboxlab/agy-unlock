@@ -690,6 +690,7 @@ let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'e
 let serverData = null;
 let selected = { ...PRESETS.extended, preset: 'extended' };
 let restoreArmed = false;
+let shownRelaunchErr = null;
 
 function tr(k) { return (DICT[lang] && DICT[lang][k]) || DICT.en[k] || k; }
 
@@ -909,6 +910,10 @@ async function refresh(syncProfile = false) {
       document.getElementById('inRb').value = selected.rules_budget;
     }
     render();
+    if (data.last_relaunch_error && data.last_relaunch_error !== shownRelaunchErr) {
+      shownRelaunchErr = data.last_relaunch_error;
+      showLocalToast(data.last_relaunch_error, 'err');
+    }
   } catch (err) {
     showLocalToast(String(err.message || err), 'err');
   }

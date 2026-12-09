@@ -1146,3 +1146,85 @@ fn sidecar_ls_address_parser_handles_urls_and_rejects_non_loopback() {
     assert!(parse_ls_socket_addr("https://192.168.1.5:54321").is_none());
     assert!(parse_ls_socket_addr("").is_none());
 }
+
+#[test]
+fn relaunch_win_arg_quoting_and_error_state_roundtrip() {
+    use agy_unlock::relaunch::{join_win_args, quote_win_arg};
+
+    assert_eq!(quote_win_arg(""), "\"\"");
+    assert_eq!(quote_win_arg("--worker"), "--worker");
+    assert_eq!(
+        quote_win_arg(r"C:\Program Files\Antigravity\Antigravity.exe"),
+        "\"C:\\Program Files\\Antigravity\\Antigravity.exe\""
+    );
+    assert_eq!(quote_win_arg(r#"a "b" c\"#), r#""a \"b\" c\\""#);
+    assert_eq!(
+        join_win_args(&[
+            "relaunch".into(),
+            "--worker".into(),
+            "--app-arg".into(),
+            "--user-data-dir=C:\\My Data".into(),
+        ]),
+        "relaunch --worker --app-arg \"--user-data-dir=C:\\My Data\""
+    );
+
+    // Backward-compatible state deserialization without `last_relaunch_error`, plus roundtrip.
+    let old = r#"{"schema_version":1,"guard_mode":"auto"}"#;
+    let mut parsed: journal::AppState = serde_json::from_str(old).unwrap();
+    assert!(parsed.last_relaunch_error.is_none());
+    parsed.last_relaunch_error = Some("simulated error".into());
+    let round: journal::AppState =
+        serde_json::from_str(&serde_json::to_string(&parsed).unwrap()).unwrap();
+    assert_eq!(round.last_relaunch_error.as_deref(), Some("simulated error"));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_explorer_conhost_launches_agy_unlock_detached_without_smartscreen() {
+    use agy_unlock::relaunch::exec_via_explorer_conhost;
+
+    let tmp = make_temp_dir();
+    let spaced = tmp.path().join("agy com space dir");
+    fs::create_dir_all(&spaced).unwrap();
+    let out_toml = spaced.join("exported rules.toml");
+    let exe = spaced.join("agy-unlock.exe");
+    fs::copy(env!("CARGO_BIN_EXE_agy-unlock"), &exe).unwrap();
+    let args = vec![
+        "rules".to_string(),
+        "export-template".to_string(),
+        "-o".to_string(),
+        out_toml.to_string_lossy().into_owned(),
+    ];
+
+    match exec_via_explorer_conhost(&exe, &args) {
+        Ok(()) => {
+            let mut text = String::new();
+            for _ in 0..40 {
+                if let Ok(s) = fs::read_to_string(&out_toml) {
+                    if s.contains("checkpoint_clamp") {
+                        text = s;
+                        break;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            assert!(
+                text.contains("checkpoint_clamp"),
+                "explorer COM -> conhost --headless launched agy-unlock but output file was not written: {}",
+                out_toml.display()
+            );
+        }
+        Err(e) => {
+            // Headless CI runners or Low-Integrity workspace sandboxes (os error 1114 on ole32.dll)
+            // cannot initialize desktop COM; gracefully skip only for those documented env limits.
+            if std::env::var_os("CI").is_some()
+                || e.contains("LoadLibraryW(ole32.dll)")
+                || e.contains("FindWindowSW")
+            {
+                eprintln!("skipping interactive explorer COM assertion in restricted env: {e}");
+            } else {
+                panic!("exec_via_explorer_conhost failed unexpectedly: {e}");
+            }
+        }
+    }
+}

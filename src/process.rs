@@ -56,8 +56,12 @@ pub fn find_locking_processes(path: &Path) -> Vec<BlockingProcess> {
 /// Protects the current process and its ancestor chain (so an IDE-hosted terminal or agent cannot
 /// accidentally kill itself mid-command unless `--force-kill-self` is also supplied).
 pub fn terminate_blockers(blockers: &[BlockingProcess], force_kill_self: bool) -> Result<()> {
-    let protected: Vec<_> = blockers.iter().filter(|b| b.is_ancestor_or_self).collect();
-    if !protected.is_empty() && !force_kill_self {
+    let self_pid = std::process::id();
+    let protected: Vec<_> = blockers
+        .iter()
+        .filter(|b| b.is_ancestor_or_self && (!force_kill_self || b.pid == self_pid))
+        .collect();
+    if !protected.is_empty() {
         let names = protected
             .iter()
             .map(|p| format!("{} (PID {})", p.name, p.pid))
@@ -69,13 +73,16 @@ pub fn terminate_blockers(blockers: &[BlockingProcess], force_kill_self: bool) -
     }
 
     for b in blockers {
+        if b.pid == self_pid {
+            continue;
+        }
         terminate_pid(b.pid)?;
     }
     Ok(())
 }
 
 #[cfg(windows)]
-fn terminate_pid(pid: u32) -> Result<()> {
+pub(crate) fn terminate_pid(pid: u32) -> Result<()> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
@@ -104,7 +111,7 @@ fn terminate_pid(pid: u32) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn terminate_pid(pid: u32) -> Result<()> {
+pub(crate) fn terminate_pid(pid: u32) -> Result<()> {
     let status = std::process::Command::new("kill")
         .args(["-TERM", &pid.to_string()])
         .status()?;
@@ -280,7 +287,7 @@ fn win_find_locking_processes(path: &Path) -> Vec<BlockingProcess> {
 }
 
 #[cfg(windows)]
-fn win_ancestor_pids() -> std::collections::HashSet<u32> {
+pub(crate) fn win_ancestor_pids() -> std::collections::HashSet<u32> {
     use std::collections::{HashMap, HashSet};
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -320,7 +327,7 @@ fn win_ancestor_pids() -> std::collections::HashSet<u32> {
 }
 
 #[cfg(windows)]
-fn win_enumerate_processes() -> Vec<(u32, String, Option<String>)> {
+pub(crate) fn win_enumerate_processes() -> Vec<(u32, String, Option<String>)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
