@@ -53,7 +53,19 @@ try {
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $dest = Join-Path $InstallDir "agy-unlock.exe"
-    Copy-Item -Path (Join-Path $extractDir "agy-unlock.exe") -Destination $dest -Force
+    $srcBin = Join-Path $extractDir "agy-unlock.exe"
+    $oldBin = "$dest.old"
+    if (Test-Path $oldBin) { Remove-Item $oldBin -Force -ErrorAction SilentlyContinue }
+    try {
+        Copy-Item -Path $srcBin -Destination $dest -Force
+    } catch {
+        # Sidecar may be running with restart_policy="always": rename aside first, place new binary, then recycle sidecar.
+        Move-Item -Path $dest -Destination $oldBin -Force
+        Copy-Item -Path $srcBin -Destination $dest -Force
+        Stop-Process -Name agy-unlock -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 350
+        Remove-Item $oldBin -Force -ErrorAction SilentlyContinue
+    }
 
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     $segments = @()
