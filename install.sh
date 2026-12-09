@@ -64,6 +64,6 @@ case ":$PATH:" in
     ;;
 esac
 echo "  Run 'agy-unlock' for the guided menu, or:"
-echo "    agy-unlock relaunch        # close IDE, patch, reopen (~3s)"
-echo "    agy-unlock plugin install  # native in-app side panel + auto-heal (zero OS popups)"
+echo "    agy-unlock apply           # patch Desktop & CLI in place (hot-swaps while running)"
+echo "    agy-unlock plugin install  # native in-app side panel + auto hot-patch (zero OS popups)"
 echo "    agy-unlock shim install    # <1ms auto-heal before running agy"

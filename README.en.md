@@ -73,24 +73,24 @@ cargo build --release --locked
 
 ### Option 3: AI-Assisted Setup
 
-Paste [docs/ai-install.md](docs/ai-install.md) into any terminal-enabled AI assistant (Claude Code, Codex, Antigravity) to download, verify SHA-256, run a dry-run diff, and print the safe relaunch command.
+Paste [docs/ai-install.md](docs/ai-install.md) into any terminal-enabled AI assistant (Claude Code, Codex, Antigravity) to download, verify SHA-256, run a dry-run diff, and apply cleanly.
 
 ### First Run
 
 Run `agy-unlock` with no arguments for the interactive guided menu, or run:
 
 ```powershell
-# 1. Install native side panel, auto-repatch, and loopback 127.0.0.1 CDP hints (pass --no-cdp to skip)
+# 1. Apply the default `extended` preset (734K / 1 MiB / 128K) — hot-swaps even while running
+agy-unlock apply
+
+# 2. Install native side panel, auto hot-patch, and loopback CDP hints (skip if CLI-only)
 agy-unlock plugin install
 
-# 2. Install the <1ms `agy` CLI shell shim (takes effect in a new terminal)
+# 3. Install the <1ms `agy` CLI shell shim (takes effect in a new terminal)
 agy-unlock shim install
-
-# 3. Close Antigravity, apply `extended` (734K / 1 MiB / 128K), and reopen (~3s)
-agy-unlock relaunch
 ```
 
-> Run `agy-unlock relaunch` from an **external terminal** so you do not terminate the terminal host running the command.
+> `agy-unlock` never force-closes your IDE: on Desktop, simply **restart Antigravity manually** when convenient (stale `.agy-old` files are auto-cleaned on next boot). For `agy` CLI, new sessions pick up the patch immediately and the shell shim auto-heals updates in `<1ms` before launch.
 
 ---
 
@@ -123,8 +123,8 @@ agy-unlock relaunch
       Serves a lightweight local HTTP UI directly from Rust into Antigravity's <code>SIDECAR_UI_ENTRYPOINT_AUX_PANE</code>, adapts to dark and light themes via <code>theme-change</code> CSS variables, updates its tab title (<code>734K</code> / <code>Repatch</code>), and includes bilingual switching plus two-click restore confirmation.
     </td>
     <td width="50%" valign="top">
-      <strong>Clean Windows 11 Relaunch &amp; CLI Shim</strong><br />
-      Relaunches via <code>explorer.exe</code> using your pinned TaskBar, Start Menu, or Desktop <code>.lnk</code> shortcut to keep the <code>AppUserModelID</code> intact and keep a single merged taskbar icon. The shell shim checks <code>(size, mtime)</code> in under 1 ms before launching <code>agy</code>.
+      <strong>Zero-Kill Hot-Swap &amp; CLI Shim</strong><br />
+      Hot-patches running binaries cleanly on disk (Windows NTFS rename-aside to <code>.agy-old</code> with automatic next-boot cleanup; atomic POSIX <code>rename</code> on macOS/Linux) so your IDE is never force-closed. For CLI-only users, the shell shim checks <code>(size, mtime)</code> in under 1 ms before every <code>agy</code> run.
     </td>
   </tr>
 </table>
@@ -137,9 +137,9 @@ Running `agy-unlock plugin install` writes the manifest and `logo.svg` into `~/.
 
 1. **Native Side Panel (works out of the box, no CDP required)**: Runs on `127.0.0.1:$ANTIGRAVITY_SIDECAR_WEB_PORT` with `X-Sidecar-Token` verification. Clean borderless monochrome layout adapting to dark and light themes: three active limits (`734K / 1 MiB / 128K`), preset picker with collapsible custom inputs, target status, switches, and two-step restore.
 2. **In-App CDP Overlays (enabled automatically with `plugin install`)**: Configures strictly loopback `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` on shortcuts (skip with `--no-cdp`, revert anytime with `agy-unlock cdp disable`, or click **Enable in-app hints** inside the side panel). A pure-Rust WebSocket client injects Shadow-DOM-isolated elements:
-   - **Auto-dismissing Toast**: Soft bottom-right notice confirming active limits (`Auto-repatched · 734K active` right after an automatic update heal; `on-change` default, or `always` / `off`).
-   - **4s Auto-Repatch Countdown Bar**: When an upstream update lands, shows `Update detected — repatching in 4s` with **Restart** and **Cancel** buttons so relaunches never look like a crash; switches to a manual **Patch & Restart** bar when auto-repatch is turned off.
-   - **Inline Footer Status**: Borderless muted toolbar text beside the model picker (`734K active` / `Update · Repatch` / `256K stock`) with a hover detail card containing a one-click **Hide** button (re-enable anytime from the side panel) and a `MutationObserver` to stay steady across React re-renders; coexists cleanly with `agy-capsule`.
+   - **Auto-dismissing Toast**: Soft bottom-right notice confirming either `Patch ready (734K) — restart Antigravity to activate` after an automatic hot-patch, or `734K active` once active (`on-change` default, or `always` / `off`).
+   - **Manual Update Bar**: When auto-repatch is turned off, shows a quiet bottom-right bar with a one-click **Patch now** button that hot-patches on disk without closing your window.
+   - **Inline Footer Status**: Borderless muted toolbar text beside the model picker (`734K active` / `Restart to apply` / `Update · Patch` / `256K stock`) with a hover detail card containing a one-click **Hide** button (re-enable anytime from the side panel) and a `MutationObserver` to stay steady across React re-renders; coexists cleanly with `agy-capsule`.
 
 <div align="center">
   <img src="assets/panel-modes.png" alt="Dark theme, light theme, update-ready state, and optional CDP in-app overlays" width="100%" />
@@ -207,11 +207,10 @@ Every subcommand accepts `--json`, `-v` / `--verbose` (paths, SHA-256 digests, a
 | Command | Description |
 | --- | --- |
 | `agy-unlock` | Launch the interactive guided menu |
-| `agy-unlock relaunch [--preset <p>] [--restore] [--cdp]` | Close Antigravity, patch or restore, and reopen via shortcut |
-| `agy-unlock status [-v] [--only ide\|cli]` | Show status of Desktop, CLI, sidecar plugin, CDP overlay, and shim |
-| `agy-unlock apply [--preset <p>] [--dry-run] [--force]` | Apply or hot-switch preset (`--dry-run` previews without writing) |
-| `agy-unlock restore [--dry-run] [--use-full-backup]` | Restore exact original vendor-signed binary from undo journal |
-| `agy-unlock plugin install [--prompt] [--toast on-change\|always\|off] [--no-badge]` | Install native side panel plugin (auto-repatches once per update by default; pass `--prompt` for manual confirmation) |
+| `agy-unlock status [-v] [--only ide\|cli]` | Show status of Desktop, CLI, sidecar plugin, CDP overlay, and shim (including restart-required state) |
+| `agy-unlock apply [--preset <p>] [--dry-run] [--force]` | Apply or hot-switch preset cleanly even while running (`--dry-run` previews without writing) |
+| `agy-unlock restore [--dry-run] [--use-full-backup]` | Restore exact original vendor-signed binary from undo journal (hot-swaps while running) |
+| `agy-unlock plugin install [--prompt] [--toast on-change\|always\|off] [--no-badge]` | Install native side panel plugin (auto hot-patches on updates by default; pass `--prompt` for manual trigger) |
 | `agy-unlock plugin status \| uninstall` | Inspect or remove the plugin and clean injected overlays |
 | `agy-unlock cdp enable \| disable \| status` | Manage `--remote-debugging-port=0` on shortcuts (`127.0.0.1` only) |
 | `agy-unlock shim install \| uninstall \| status` | Install or remove the `<1ms` `agy` CLI shell profile wrapper |
@@ -227,7 +226,7 @@ Every subcommand accepts `--json`, `-v` / `--verbose` (paths, SHA-256 digests, a
 - `0`: Success
 - `1`: Configuration, I/O, or general error
 - `2`: Rule validation mismatch (zero bytes modified in strict mode)
-- `3`: Target file locked by a running process (run `agy-unlock relaunch`)
+- `3`: Target file exclusively locked or directory not writable
 - `6`: Journal integrity check failed or file modified externally (zero bytes modified)
 - `AGY_UNLOCK_HOME`: Override state directory (default `~/.agy-unlock`)
 - `AGY_UNLOCK_GEMINI_CONFIG`: Override plugin config root (default `~/.gemini/config`)
@@ -259,14 +258,14 @@ No. `utils.GetCheckpointConfig` controls the maximum auto-compaction clamp; each
 <details>
 <summary><strong>What happens to the binary code signature?</strong></summary>
 
-Modifying 34 bytes clears the PE Authenticode signature on Windows (on macOS, `agy-unlock` re-signs ad-hoc via `codesign` and preserves a full backup). Running `agy-unlock restore` or `agy-unlock relaunch --restore` reverts every hunk using the `~3.7 KB` undo journal, verifies the SHA-256 against the original digest, and restores the original `Google LLC` signature cleanly.
+Modifying 34 bytes clears the PE Authenticode signature on Windows (on macOS, `agy-unlock` re-signs ad-hoc via `codesign` and preserves a full backup). Running `agy-unlock restore` (or clicking **Restore** twice in the side panel) reverts every hunk using the `~3.7 KB` undo journal, verifies the SHA-256 against the original digest, and restores the original `Google LLC` signature cleanly (restart Antigravity to activate if restored while running).
 
 </details>
 
 <details>
 <summary><strong>What happens when Antigravity auto-updates?</strong></summary>
 
-With `agy-unlock plugin install`, desktop auto-repatch is enabled by default: on the first launch after an update it runs a `dry-run` check and automatically repatches and reopens once per build. Toggle it off in the side panel (or pass `--prompt`) to only show an in-app **Repatch** indicator and button. If upstream changes make any rule ambiguous, strict validation aborts with zero bytes changed.
+With `agy-unlock plugin install`, desktop auto-repatch is enabled by default: when an upstream update lands, it silently hot-patches the new binary on disk (~1s, never force-closing your app) and shows a soft reminder to restart Antigravity whenever convenient. Toggle it off in the side panel (or pass `--prompt`) to only show an in-app **Patch now** button. For CLI-only users, `agy-unlock shim install` checks in `<1ms` before every `agy` launch and prints a 1-line stderr notice whenever it auto-heals an updated `agy`. If upstream changes make any rule ambiguous, strict validation aborts with zero bytes changed.
 
 </details>
 
@@ -277,10 +276,10 @@ With `agy-unlock plugin install`, desktop auto-repatch is enabled by default: on
 agy-unlock plugin uninstall
 agy-unlock shim uninstall
 agy-unlock cdp disable      # only if you enabled CDP earlier
-agy-unlock relaunch --restore
+agy-unlock restore
 ```
 
-Then delete `~/.local/bin/agy-unlock` (or `.exe`) and `~/.agy-unlock/`.
+Restart Antigravity manually, then delete `~/.local/bin/agy-unlock` (or `.exe`) and `~/.agy-unlock/`.
 
 </details>
 

@@ -71,6 +71,15 @@ pub struct PendingEntry {
     pub queued_at_unix: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestartPendingEntry {
+    pub target_path: String,
+    /// SHA-256 of the binary image that was running in memory before the first hot-swap.
+    pub running_sha256: String,
+    pub pids: Vec<u32>,
+    pub swapped_at_unix: u64,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -95,15 +104,9 @@ pub struct AppState {
     #[serde(default)]
     pub preserve_cdp: bool,
     #[serde(default)]
-    pub extra_launch_args: Vec<String>,
-    #[serde(default)]
-    pub last_auto_relaunch_sha256: Option<String>,
-    #[serde(default)]
-    pub last_auto_repatch_notice: bool,
-    #[serde(default)]
-    pub last_relaunch_error: Option<String>,
-    #[serde(default)]
     pub pending: Vec<PendingEntry>,
+    #[serde(default)]
+    pub restart_pending: Vec<RestartPendingEntry>,
 }
 
 impl Default for AppState {
@@ -119,11 +122,8 @@ impl Default for AppState {
             ui_lang: None,
             last_notified_patched_sha256: None,
             preserve_cdp: false,
-            extra_launch_args: Vec::new(),
-            last_auto_relaunch_sha256: None,
-            last_auto_repatch_notice: false,
-            last_relaunch_error: None,
             pending: Vec::new(),
+            restart_pending: Vec::new(),
         }
     }
 }
@@ -262,6 +262,191 @@ pub fn get_pending(target: &Path) -> Result<Option<PendingEntry>> {
         .pending
         .into_iter()
         .find(|e| normalize_key_path(Path::new(&e.target_path)) == norm))
+}
+
+/// Record that `target` was hot-swapped while running `running_sha256`.
+/// Preserves the original `running_sha256` if a swap was already pending in the same session.
+pub fn record_restart_pending(target: &Path, running_sha256: &str, pids: &[u32]) -> Result<()> {
+    let mut st = load_state()?;
+    let norm = normalize_key_path(target);
+    if let Some(existing) = st
+        .restart_pending
+        .iter_mut()
+        .find(|e| normalize_key_path(Path::new(&e.target_path)) == norm)
+    {
+        let still_alive = existing.pids.iter().any(|&p| crate::process::is_pid_alive(p));
+        if still_alive {
+            existing.swapped_at_unix = unix_now();
+            return save_state(&st);
+        }
+    }
+    st.restart_pending
+        .retain(|e| normalize_key_path(Path::new(&e.target_path)) != norm);
+    st.restart_pending.push(RestartPendingEntry {
+        target_path: target.to_string_lossy().into_owned(),
+        running_sha256: running_sha256.to_string(),
+        pids: pids.to_vec(),
+        swapped_at_unix: unix_now(),
+    });
+    save_state(&st)
+}
+
+/// Sweep unlocked `.agy-old*` sibling files for `target`.
+/// Returns `true` if at least one `.agy-old*` file is still locked by an active old process.
+pub fn cleanup_stale_old_binaries(target: &Path) -> bool {
+    let Some(parent) = target.parent() else {
+        return false;
+    };
+    let Some(fname) = target.file_name().map(|s| s.to_string_lossy().into_owned()) else {
+        return false;
+    };
+    let prefix = format!("{fname}.agy-old");
+    let Ok(entries) = fs::read_dir(parent) else {
+        return false;
+    };
+    let mut still_locked = false;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let p = entry.path();
+        if fs::remove_file(&p).is_err() && p.exists() {
+            still_locked = true;
+        }
+    }
+    still_locked
+}
+
+/// Check whether `target` has been hot-replaced on disk while an older process image is still running.
+/// Automatically cleans up stale `.agy-old*` files and expired `restart_pending` records once restarted.
+pub fn check_restart_required(target: &Path, current_disk_sha256: &str) -> bool {
+    let old_locked = cleanup_stale_old_binaries(target);
+    let Ok(mut st) = load_state() else {
+        return old_locked;
+    };
+    let norm = normalize_key_path(target);
+    let idx = st
+        .restart_pending
+        .iter()
+        .position(|e| normalize_key_path(Path::new(&e.target_path)) == norm);
+
+    let Some(i) = idx else {
+        return old_locked;
+    };
+
+    let pid_alive = st.restart_pending[i]
+        .pids
+        .iter()
+        .any(|&p| crate::process::is_pid_alive(p));
+
+    if !old_locked && !pid_alive {
+        st.restart_pending.remove(i);
+        let _ = save_state(&st);
+        return false;
+    }
+
+    // If the user patched and then restored back to the exact same bytes still running in memory,
+    // no restart is needed even while the old renamed file remains open until exit.
+    st.restart_pending[i].running_sha256 != current_disk_sha256
+}
+
+/// Atomically replace an executable `dst` with staged sibling `src`, supporting zero-kill hot swap
+/// even while `dst` is actively running:
+/// - Windows NTFS: if direct `MoveFileExW` hits `ACCESS_DENIED`/`SHARING_VIOLATION`, renames the
+///   running `dst` aside to `<dst>.agy-old*` (leaving the mapped `SEC_IMAGE` running undisturbed)
+///   and immediately moves `src` into `dst` (rolling back cleanly if the second move fails).
+/// - Unix: POSIX `rename()` atomically swaps the directory entry while the old inode keeps running.
+///
+/// Returns `Ok(true)` when a running process was hot-swapped (user restart needed for new image),
+/// or `Ok(false)` when replaced directly with no running locker.
+pub fn replace_executable_hot(src: &Path, dst: &Path) -> Result<bool> {
+    let _ = cleanup_stale_old_binaries(dst);
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let to_w = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let src_w = to_w(src);
+        let dst_w = to_w(dst);
+
+        // Fast path: direct atomic replacement when target is idle.
+        let ok = unsafe {
+            MoveFileExW(
+                src_w.as_ptr(),
+                dst_w.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(false);
+        }
+        let err = std::io::Error::last_os_error();
+        if !matches!(err.raw_os_error(), Some(5 | 32 | 33)) {
+            let _ = fs::remove_file(src);
+            return Err(UnlockError::Io(err));
+        }
+
+        // Running-executable hot-swap: move live image aside in the same directory, then move staged in.
+        let old_path = next_old_binary_path(dst);
+        let old_w = to_w(&old_path);
+        let moved_old = unsafe { MoveFileExW(dst_w.as_ptr(), old_w.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+        if moved_old == 0 {
+            let move_err = std::io::Error::last_os_error();
+            let _ = fs::remove_file(src);
+            if matches!(move_err.raw_os_error(), Some(5 | 32 | 33)) {
+                return Err(UnlockError::FileLocked(format!(
+                    "`{}` ({move_err})",
+                    dst.display()
+                )));
+            }
+            return Err(UnlockError::Io(move_err));
+        }
+
+        let moved_new = unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+        if moved_new == 0 {
+            let swap_err = std::io::Error::last_os_error();
+            // Crash-safe rollback: restore original filename immediately.
+            let _ = unsafe { MoveFileExW(old_w.as_ptr(), dst_w.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+            let _ = fs::remove_file(src);
+            return Err(UnlockError::Io(swap_err));
+        }
+        Ok(true)
+    }
+
+    #[cfg(not(windows))]
+    {
+        let was_running = !crate::process::find_locking_processes(dst).is_empty();
+        if let Err(err) = fs::rename(src, dst) {
+            let _ = fs::remove_file(src);
+            return Err(UnlockError::Io(err));
+        }
+        Ok(was_running)
+    }
+}
+
+#[cfg(windows)]
+fn next_old_binary_path(dst: &Path) -> PathBuf {
+    let parent = dst.parent().unwrap_or_else(|| Path::new("."));
+    let fname = dst
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "target".into());
+    let primary = parent.join(format!("{fname}.agy-old"));
+    if !primary.exists() || fs::remove_file(&primary).is_ok() {
+        return primary;
+    }
+    let pid = std::process::id();
+    for seq in 0..64u32 {
+        let cand = parent.join(format!("{fname}.agy-old.{pid}-{seq}"));
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    parent.join(format!("{fname}.agy-old.{pid}-{}", unix_now()))
 }
 
 /// Remove superseded full backups for a target when an upstream update installs a new binary.

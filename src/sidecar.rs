@@ -5,11 +5,10 @@ use crate::error::{Result, UnlockError};
 use crate::i18n::{self, Lang};
 use crate::journal;
 use crate::plugin::{GuardMode, ToastPolicy};
-use crate::relaunch;
 use crate::rules::{self, PatchProfile, Preset};
 use crate::shim;
 use serde::Deserialize;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,12 +35,10 @@ const FALLBACK_PRELOAD_JS: &str = r#"(function(){
   };
 })();"#;
 
-#[derive(Debug, Clone)]
-struct AutoRepatchPending {
-    sha256: String,
-    force: bool,
-    deadline: Instant,
-    shown_in_cdp: bool,
+struct PendingToast {
+    id: String,
+    title: String,
+    body: String,
 }
 
 struct SharedState {
@@ -49,12 +46,11 @@ struct SharedState {
     last_scan: Option<Instant>,
     cdp_connected: bool,
     dismissed_sha: Option<String>,
-    pending_preview_toast: Option<String>,
-    auto_repatch: Option<AutoRepatchPending>,
+    pending_toast: Option<PendingToast>,
 }
 
 /// Run the native Antigravity `SIDECAR_UI_ENTRYPOINT_AUX_PANE` loopback HTTP server plus the
-/// optional CDP in-app overlay sync thread (zero Node dependency, ~3–4 MB RSS, zero OS popups).
+/// optional CDP in-app overlay sync thread (zero Node dependency, zero OS popups, zero forced restarts).
 pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
     let is_preview = preview_port.is_some();
     let port: u16 = match preview_port {
@@ -89,26 +85,22 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
         last_scan: None,
         cdp_connected: false,
         dismissed_sha: None,
-        pending_preview_toast: None,
-        auto_repatch: None,
+        pending_toast: None,
     }));
     let stop = Arc::new(AtomicBool::new(false));
+    let patching = Arc::new(AtomicBool::new(false));
 
-    // Opportunistic startup pass (auto-heals idle `agy` CLI and auto-relaunches if mode == auto).
-    if !is_preview {
-        let _ = startup_pass(&shared);
-    }
-
-    // Bind strictly to loopback 127.0.0.1.
+    // Bind strictly to loopback 127.0.0.1 FIRST (before scanning 250 MB binaries) so the host
+    // webview connects immediately and never times out to a blank white screen.
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port)))?;
     let bound_port = listener.local_addr()?.port();
     listener.set_nonblocking(true)?;
     println!("[agy-unlock] listening on 127.0.0.1:{bound_port}");
+    let _ = std::io::stdout().flush();
 
-    // Watchdog thread: exits cleanly when the parent Antigravity language server stops.
-    // Parses URL / host:port formats and ONLY arms exit after at least one confirmed connect
-    // (never falsely kills the sidecar when the host passes e.g. `https://127.0.0.1:PORT`).
     if !is_preview {
+        // Watchdog thread: exits cleanly when the parent Antigravity language server stops.
+        // Parses URL / host:port formats and ONLY arms exit after at least one confirmed connect.
         if let Some(sa) = std::env::var("ANTIGRAVITY_LS_ADDRESS")
             .ok()
             .and_then(|s| parse_ls_socket_addr(&s))
@@ -135,22 +127,20 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
             });
         }
 
-        // Optional CDP in-app overlay + auto-repatch countdown loop.
+        // Background startup pass + CDP overlay loop (hot-patches updated binaries on disk silently
+        // in Auto mode without ever killing or closing Antigravity).
         let stop_c = Arc::clone(&stop);
         let shared_c = Arc::clone(&shared);
+        let patching_c = Arc::clone(&patching);
         std::thread::spawn(move || {
-            // Brief initial delay so Electron finishes rendering the main composer window.
-            std::thread::sleep(Duration::from_millis(1400));
+            let _ = startup_pass(&shared_c, &patching_c);
+            std::thread::sleep(Duration::from_millis(900));
             let mut tick = 0u64;
             while !stop_c.load(Ordering::Relaxed) {
                 let force_rescan = tick % 15 == 0;
-                cdp_tick(&shared_c, force_rescan);
-                let counting = shared_c
-                    .lock()
-                    .map(|g| g.auto_repatch.is_some())
-                    .unwrap_or(false);
+                cdp_tick(&shared_c, &patching_c, force_rescan);
                 tick = tick.wrapping_add(1);
-                std::thread::sleep(Duration::from_millis(if counting { 600 } else { 2000 }));
+                std::thread::sleep(Duration::from_millis(2000));
             }
         });
     }
@@ -161,11 +151,12 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
                 let tok = token.clone();
                 let pre = Arc::clone(&preload_js);
                 let sh = Arc::clone(&shared);
+                let pat = Arc::clone(&patching);
                 std::thread::spawn(move || {
-                    let _ = handle_conn(stream, tok.as_deref(), &pre, &sh, is_preview);
+                    let _ = handle_conn(stream, tok.as_deref(), &pre, &sh, &pat, is_preview);
                 });
             }
-            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(25));
             }
             Err(_) => {
@@ -176,34 +167,36 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
     Ok(())
 }
 
-fn startup_pass(shared: &Arc<Mutex<SharedState>>) -> Result<()> {
+fn startup_pass(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>) -> Result<()> {
     let state = journal::load_state()?;
     let profile = state.saved_profile.clone().unwrap_or_default();
     let rules_path = state.rules_override_path.clone().map(PathBuf::from);
     let specs = rules::load_rules(rules_path.as_deref())?;
     let targets = discovery::discover_all();
 
-    // Heal idle `agy` CLI silently when already managed.
-    for t in targets.iter().filter(|t| t.kind == TargetKind::Cli) {
-        if let Ok(cur_sha) = journal::sha256_file(&t.path) {
-            if let Ok(Some(j)) = journal::load_journal(&t.path) {
-                if j.patched_sha256 != cur_sha || journal::journal_needs_rule_upgrade(&j) {
-                    let _ = engine::apply_patch(
-                        &t.path,
-                        &profile,
-                        &specs,
-                        &ApplyOptions {
-                            allow_partial: state.allow_partial,
-                            defer_if_locked: true,
-                            ..ApplyOptions::default()
-                        },
-                    );
+    // Clean unlocked stale `.agy-old*` files from prior sessions & auto-heal managed `agy` CLI.
+    for t in &targets {
+        let _ = journal::cleanup_stale_old_binaries(&t.path);
+        if t.kind == TargetKind::Cli {
+            if let Ok(cur_sha) = journal::sha256_file(&t.path) {
+                if let Ok(Some(j)) = journal::load_journal(&t.path) {
+                    if j.patched_sha256 != cur_sha || journal::journal_needs_rule_upgrade(&j) {
+                        let _ = engine::apply_patch(
+                            &t.path,
+                            &profile,
+                            &specs,
+                            &ApplyOptions {
+                                allow_partial: state.allow_partial,
+                                defer_if_locked: true,
+                                ..ApplyOptions::default()
+                            },
+                        );
+                    }
                 }
             }
         }
     }
 
-    // Prime status cache.
     let statuses = scan_targets_fresh();
     let ide_status = statuses.iter().find(|s| s.kind == "ide").cloned();
     if let Ok(mut guard) = shared.lock() {
@@ -211,57 +204,87 @@ fn startup_pass(shared: &Arc<Mutex<SharedState>>) -> Result<()> {
         guard.last_scan = Some(Instant::now());
     }
 
-    // In `auto` mode, if Desktop was overwritten by an update, verify rules via `dry_run` and arm
-    // a visible 4-second in-app countdown (with Cancel / Restart Now) instead of killing abruptly.
+    // In Auto mode, when Antigravity Desktop updated on disk, hot-patch it in place right away
+    // (zero killing, zero closing) and queue a soft toast reminding the user to restart when ready.
     if state.guard_mode == GuardMode::Auto {
         if let Some(ide) = ide_status {
             let needs = ide.state == PatchState::UpdatedNeedsRepatch || ide.patch_upgrade_available;
-            if needs && state.last_auto_relaunch_sha256.as_deref() != Some(ide.sha256.as_str()) {
-                let p = PathBuf::from(&ide.path);
-                let dry = engine::apply_patch(
-                    &p,
-                    &profile,
-                    &specs,
-                    &ApplyOptions {
-                        dry_run: true,
-                        allow_partial: state.allow_partial,
-                        force: ide.patch_upgrade_available,
-                        ..ApplyOptions::default()
-                    },
-                );
-                if dry.is_ok() {
-                    if let Ok(mut guard) = shared.lock() {
-                        guard.auto_repatch = Some(AutoRepatchPending {
-                            sha256: ide.sha256.clone(),
-                            force: ide.patch_upgrade_available,
-                            deadline: Instant::now() + Duration::from_secs(6),
-                            shown_in_cdp: false,
-                        });
-                    }
-                }
+            if needs {
+                hot_patch_desktop_now(shared, patching, &profile, ide.patch_upgrade_available);
             }
         }
     }
     Ok(())
 }
 
-fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
-    let port_ready = cdp::read_active_port().is_some();
-    if !port_ready {
-        let expired = shared
-            .lock()
-            .ok()
-            .and_then(|mut g| {
-                g.cdp_connected = false;
-                if let Some(ref p) = g.auto_repatch {
-                    if Instant::now() >= p.deadline {
-                        return g.auto_repatch.take();
+fn hot_patch_desktop_now(
+    shared: &Arc<Mutex<SharedState>>,
+    patching: &Arc<AtomicBool>,
+    profile: &PatchProfile,
+    force: bool,
+) {
+    if patching
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let state = journal::load_state().unwrap_or_default();
+    let rules_path = state.rules_override_path.clone().map(PathBuf::from);
+    if let Ok(specs) = rules::load_rules(rules_path.as_deref()) {
+        if let Some(ide_t) = discovery::discover_all()
+            .into_iter()
+            .find(|t| t.kind == TargetKind::Ide)
+        {
+            let opts = ApplyOptions {
+                dry_run: false,
+                allow_partial: state.allow_partial,
+                defer_if_locked: false,
+                force,
+                ..ApplyOptions::default()
+            };
+            if let Ok(out) = engine::apply_patch(&ide_t.path, profile, &specs, &opts) {
+                if matches!(out.status.as_str(), "patched" | "repatched") {
+                    let lang = resolve_ui_lang(state.ui_lang.as_deref());
+                    let is_zh = lang == Lang::Zh;
+                    i18n::init(Some(lang));
+                    let ctx = i18n::fmt_tokens(profile.context_limit.unwrap_or(734_000));
+                    let (title, body) = if out.restart_required {
+                        if is_zh {
+                            (
+                                format!("新版补丁已打好（{ctx}）"),
+                                "手动重启 Antigravity 即可生效".to_string(),
+                            )
+                        } else {
+                            (
+                                format!("Patch ready ({ctx})"),
+                                "Restart Antigravity when convenient to activate".to_string(),
+                            )
+                        }
+                    } else if is_zh {
+                        (format!("{ctx} 已生效"), i18n::fmt_profile_brief(profile))
+                    } else {
+                        (format!("{ctx} active"), i18n::fmt_profile_brief(profile))
+                    };
+                    if let Ok(mut g) = shared.lock() {
+                        g.last_scan = None;
+                        g.pending_toast = Some(PendingToast {
+                            id: format!("hot-{}-{}", std::process::id(), cdp::short_nonce(&out.new_sha256)),
+                            title,
+                            body,
+                        });
                     }
                 }
-                None
-            });
-        if let Some(pend) = expired {
-            trigger_auto_repatch(&pend.sha256, pend.force);
+            }
+        }
+    }
+    patching.store(false, Ordering::SeqCst);
+}
+
+fn cdp_tick(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>, force_rescan: bool) {
+    if cdp::read_active_port().is_none() {
+        if let Ok(mut g) = shared.lock() {
+            g.cdp_connected = false;
         }
         return;
     }
@@ -292,6 +315,8 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
                 .unwrap_or_default();
             let st = if ide.patch_upgrade_available {
                 "upgrade"
+            } else if ide.restart_required {
+                "restart-required"
             } else {
                 "patched"
             };
@@ -301,35 +326,27 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
                 i18n::fmt_profile_brief(&prof),
             )
         }
-        _ => ("stock", "256K".into(), "256K · 24 KB · 20K".into()),
+        _ => {
+            if ide.restart_required {
+                (
+                    "restart-required",
+                    "256K".into(),
+                    if is_zh {
+                        "已还原官方原版 · 手动重启 Antigravity 生效".into()
+                    } else {
+                        "Restored to stock — restart Antigravity to activate".into()
+                    },
+                )
+            } else {
+                ("stock", "256K".into(), "256K · 24 KB · 20K".into())
+            }
+        }
     };
 
-    let (dismissed, preview_nonce, pending_auto) = shared
+    let (dismissed, queued_toast) = shared
         .lock()
-        .map(|mut g| {
-            let pa = g.auto_repatch.clone();
-            (g.dismissed_sha.clone(), g.pending_preview_toast.take(), pa)
-        })
-        .unwrap_or((None, None, None));
-
-    // If user toggled auto-repatch OFF mid-countdown, cancel immediately.
-    let pending_auto = if state.guard_mode != GuardMode::Auto {
-        if let Ok(mut g) = shared.lock() {
-            g.auto_repatch = None;
-        }
-        None
-    } else {
-        pending_auto.filter(|p| p.sha256 == ide.sha256)
-    };
-
-    let auto_repatch_secs = pending_auto.as_ref().map(|p| {
-        if !p.shown_in_cdp {
-            4u32
-        } else {
-            let rem = p.deadline.saturating_duration_since(Instant::now());
-            rem.as_secs().clamp(0, 10) as u32
-        }
-    });
+        .map(|mut g| (g.dismissed_sha.clone(), g.pending_toast.take()))
+        .unwrap_or((None, None));
 
     let show_update_bar = (status_str == "updated" || status_str == "upgrade")
         && dismissed.as_deref() != Some(ide.sha256.as_str());
@@ -338,35 +355,11 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
     let mut toast_title = None;
     let mut toast_body = None;
     let mut mark_notified = false;
-    let mut clear_auto_notice = false;
 
-    if let Some(nonce) = preview_nonce {
-        toast_id = Some(nonce);
-        toast_title = Some(if is_zh {
-            format!("{ctx_label} 已生效")
-        } else {
-            format!("{ctx_label} active")
-        });
-        toast_body = Some(brief.clone());
-    } else if status_str == "patched" && state.last_auto_repatch_notice {
-        let ver = ide
-            .version_hint
-            .as_deref()
-            .map(|v| format!(" (v{v})"))
-            .unwrap_or_default();
-        toast_id = Some(format!(
-            "auto-{}-{}",
-            std::process::id(),
-            cdp::short_nonce(&ide.sha256)
-        ));
-        toast_title = Some(if is_zh {
-            format!("已自动续补 · {ctx_label} 已生效")
-        } else {
-            format!("Auto-repatched · {ctx_label} active")
-        });
-        toast_body = Some(format!("{brief}{ver}"));
-        mark_notified = true;
-        clear_auto_notice = true;
+    if let Some(pt) = queued_toast {
+        toast_id = Some(pt.id);
+        toast_title = Some(pt.title);
+        toast_body = Some(pt.body);
     } else if status_str == "patched"
         && should_show_toast(
             state.toast_policy,
@@ -402,45 +395,21 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
         ide_version: ide.version_hint.clone(),
         show_footer_badge: state.footer_badge,
         show_update_bar,
-        auto_repatch_secs: auto_repatch_secs.filter(|&n| n > 0),
         toast_id,
         toast_title,
         toast_body,
     };
 
     let (connected, action) = cdp::sync_overlay(&overlay);
-    let mut fire_countdown: Option<AutoRepatchPending> = None;
-    let mut cancelled_sha: Option<String> = None;
     if let Ok(mut g) = shared.lock() {
         g.cdp_connected = connected;
         if action == Some(CdpAction::DismissUpdate) {
             g.dismissed_sha = Some(ide.sha256.clone());
-            if let Some(p) = g.auto_repatch.take() {
-                cancelled_sha = Some(p.sha256);
-            }
-        } else if action == Some(CdpAction::Relaunch) {
-            g.auto_repatch = None;
-        } else if let Some(ref mut p) = g.auto_repatch {
-            if connected && !p.shown_in_cdp {
-                // Guarantee a full 4-second visible countdown once rendered inside the window.
-                p.shown_in_cdp = true;
-                p.deadline = Instant::now() + Duration::from_secs(4);
-            } else if Instant::now() >= p.deadline {
-                fire_countdown = g.auto_repatch.take();
-            }
         }
     }
     let mut state_dirty = false;
     if action == Some(CdpAction::HideFooterBadge) {
         state.footer_badge = false;
-        state_dirty = true;
-    }
-    if let Some(sha) = cancelled_sha {
-        state.last_auto_relaunch_sha256 = Some(sha);
-        state_dirty = true;
-    }
-    if connected && clear_auto_notice {
-        state.last_auto_repatch_notice = false;
         state_dirty = true;
     }
     if connected && mark_notified && state.toast_policy == ToastPolicy::OnChange {
@@ -450,27 +419,15 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, force_rescan: bool) {
     if state_dirty {
         let _ = journal::save_state(&state);
     }
-    if action == Some(CdpAction::Relaunch) {
-        trigger_auto_repatch(&ide.sha256, status_str == "upgrade");
-    } else if let Some(pend) = fire_countdown {
-        trigger_auto_repatch(&pend.sha256, pend.force);
+    if action == Some(CdpAction::PatchNow) {
+        let sh = Arc::clone(shared);
+        let pat = Arc::clone(patching);
+        let prof = state.saved_profile.clone().unwrap_or_default();
+        let force = status_str == "upgrade";
+        std::thread::spawn(move || {
+            hot_patch_desktop_now(&sh, &pat, &prof, force);
+        });
     }
-}
-
-fn trigger_auto_repatch(sha256: &str, force: bool) {
-    let mut st = journal::load_state().unwrap_or_default();
-    st.last_auto_relaunch_sha256 = Some(sha256.to_string());
-    st.last_auto_repatch_notice = true;
-    let _ = journal::save_state(&st);
-    let cdp_on = st.preserve_cdp || relaunch::detect_cdp_active();
-    let _ = relaunch::spawn_detached_relaunch(
-        300,
-        cdp_on,
-        st.allow_partial,
-        force,
-        false,
-        &st.extra_launch_args,
-    );
 }
 
 /// Parse `ANTIGRAVITY_LS_ADDRESS` in bare (`127.0.0.1:12345`, `localhost:12345`, `[::1]:12345`)
@@ -567,20 +524,36 @@ fn resolve_ui_lang(pref: Option<&str>) -> Lang {
     }
 }
 
+fn read_chunk_blocking(stream: &mut TcpStream, buf: &mut [u8]) -> std::io::Result<usize> {
+    loop {
+        match stream.read(buf) {
+            Ok(n) => return Ok(n),
+            Err(ref e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn handle_conn(
     mut stream: TcpStream,
     expected_token: Option<&str>,
     preload_js: &str,
     shared: &Arc<Mutex<SharedState>>,
+    patching: &Arc<AtomicBool>,
     is_preview: bool,
 ) -> std::io::Result<()> {
+    // CRITICAL on Windows: sockets accepted from a non-blocking `TcpListener` inherit
+    // non-blocking mode (`FIONBIO`). Switch back to blocking BEFORE reading so delayed
+    // HTTP headers never trip `WSAEWOULDBLOCK` and white-screen the sidecar webview.
+    stream.set_nonblocking(false)?;
+    let _ = stream.set_nodelay(true);
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
 
     let mut raw = Vec::with_capacity(2048);
     let mut chunk = [0u8; 2048];
     let header_end = loop {
-        let n = stream.read(&mut chunk)?;
+        let n = read_chunk_blocking(&mut stream, &mut chunk)?;
         if n == 0 {
             return Ok(());
         }
@@ -620,7 +593,7 @@ fn handle_conn(
     }
     let mut body = raw[header_end..].to_vec();
     while body.len() < content_len {
-        let n = stream.read(&mut chunk)?;
+        let n = read_chunk_blocking(&mut stream, &mut chunk)?;
         if n == 0 {
             break;
         }
@@ -653,21 +626,21 @@ fn handle_conn(
             write_json(&mut stream, 200, &serde_json::json!({}))
         }
         ("POST", "/api/status") => {
-            let targets = get_or_refresh_targets(shared, false);
+            #[derive(Deserialize, Default)]
+            struct StatusReq {
+                force: Option<bool>,
+            }
+            let force = serde_json::from_slice::<StatusReq>(&body)
+                .ok()
+                .and_then(|r| r.force)
+                .unwrap_or(false);
+            let targets = get_or_refresh_targets(shared, force);
             let st = journal::load_state().unwrap_or_default();
             let cdp_on = shared
                 .lock()
                 .map(|g| g.cdp_connected)
                 .unwrap_or(false)
                 || cdp::read_active_port().is_some();
-            let auto_secs = shared.lock().ok().and_then(|g| {
-                g.auto_repatch.as_ref().map(|p| {
-                    p.deadline
-                        .saturating_duration_since(Instant::now())
-                        .as_secs()
-                        .clamp(1, 10) as u32
-                })
-            });
             let shim_on = shim::status(None).map(|s| s.installed).unwrap_or(false);
             let payload = serde_json::json!({
                 "ok": true,
@@ -676,11 +649,10 @@ fn handle_conn(
                 "guard_mode": st.guard_mode,
                 "toast_policy": st.toast_policy,
                 "footer_badge": st.footer_badge,
-                "auto_repatch_secs": auto_secs,
                 "preserve_cdp": st.preserve_cdp,
                 "cdp_connected": cdp_on,
                 "shim_installed": shim_on,
-                "last_relaunch_error": st.last_relaunch_error,
+                "patching": patching.load(Ordering::Relaxed),
                 "saved_profile": st.saved_profile.unwrap_or_default(),
                 "targets": targets,
             });
@@ -717,36 +689,41 @@ fn handle_conn(
                 Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
             }
         }
-        ("POST", "/api/apply-relaunch") => {
+        ("POST", "/api/apply") => {
             if is_preview {
-                return write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "preview": true }));
+                return write_json(
+                    &mut stream,
+                    200,
+                    &serde_json::json!({ "ok": true, "preview": true, "restart_required": true }),
+                );
             }
-            match parse_profile_body(&body) {
-                Ok(prof) => {
-                    if let Ok(mut g) = shared.lock() {
-                        g.auto_repatch = None;
-                    }
-                    let mut st = journal::load_state().unwrap_or_default();
-                    st.saved_profile = Some(prof);
-                    st.last_auto_relaunch_sha256 = None;
-                    st.last_relaunch_error = None;
-                    if let Err(e) = journal::save_state(&st) {
-                        return write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() }));
-                    }
-                    let cdp_on = st.preserve_cdp || relaunch::detect_cdp_active();
-                    match relaunch::spawn_detached_relaunch(
-                        500,
-                        cdp_on,
-                        st.allow_partial,
-                        false,
-                        false,
-                        &st.extra_launch_args,
-                    ) {
-                        Ok(_) => write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "restarting": true })),
-                        Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
-                    }
-                }
-                Err(e) => write_json(&mut stream, 400, &serde_json::json!({ "error": e.to_string() })),
+            let prof = match parse_profile_body(&body) {
+                Ok(p) => p,
+                Err(e) => return write_json(&mut stream, 400, &serde_json::json!({ "error": e.to_string() })),
+            };
+            if patching
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return write_json(
+                    &mut stream,
+                    409,
+                    &serde_json::json!({ "error": "patch operation already in progress" }),
+                );
+            }
+            let res = apply_all_hot(shared, &prof);
+            patching.store(false, Ordering::SeqCst);
+            match res {
+                Ok((patched, restart_required)) => write_json(
+                    &mut stream,
+                    200,
+                    &serde_json::json!({
+                        "ok": true,
+                        "patched_count": patched,
+                        "restart_required": restart_required,
+                    }),
+                ),
+                Err(e) => write_json(&mut stream, 409, &serde_json::json!({ "error": e.to_string() })),
             }
         }
         ("POST", "/api/apply-cli") => {
@@ -778,32 +755,50 @@ fn handle_conn(
                     if let Ok(mut g) = shared.lock() {
                         g.last_scan = None;
                     }
-                    write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "status": out.status }))
+                    write_json(
+                        &mut stream,
+                        200,
+                        &serde_json::json!({
+                            "ok": true,
+                            "status": out.status,
+                            "restart_required": out.restart_required,
+                        }),
+                    )
                 }
                 Err(e) => write_json(&mut stream, 409, &serde_json::json!({ "error": e.to_string() })),
             }
         }
-        ("POST", "/api/restore-relaunch") => {
+        ("POST", "/api/restore") => {
             if is_preview {
-                return write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "preview": true }));
+                return write_json(
+                    &mut stream,
+                    200,
+                    &serde_json::json!({ "ok": true, "preview": true, "restart_required": true }),
+                );
             }
-            if let Ok(mut g) = shared.lock() {
-                g.auto_repatch = None;
+            if patching
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return write_json(
+                    &mut stream,
+                    409,
+                    &serde_json::json!({ "error": "another operation is in progress" }),
+                );
             }
-            let mut st = journal::load_state().unwrap_or_default();
-            st.last_relaunch_error = None;
-            let _ = journal::save_state(&st);
-            let cdp_on = st.preserve_cdp || relaunch::detect_cdp_active();
-            match relaunch::spawn_detached_relaunch(
-                500,
-                cdp_on,
-                st.allow_partial,
-                false,
-                true,
-                &st.extra_launch_args,
-            ) {
-                Ok(_) => write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "restarting": true })),
-                Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
+            let res = restore_all_hot(shared);
+            patching.store(false, Ordering::SeqCst);
+            match res {
+                Ok((restored, restart_required)) => write_json(
+                    &mut stream,
+                    200,
+                    &serde_json::json!({
+                        "ok": true,
+                        "restored_count": restored,
+                        "restart_required": restart_required,
+                    }),
+                ),
+                Err(e) => write_json(&mut stream, 409, &serde_json::json!({ "error": e.to_string() })),
             }
         }
         ("POST", "/api/shim-toggle") => {
@@ -829,57 +824,131 @@ fn handle_conn(
             if is_preview {
                 return write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "preview": true }));
             }
-            if let Ok(mut g) = shared.lock() {
-                g.auto_repatch = None;
-            }
             let shortcuts = cdp::configure_shortcuts(true).ok();
             let mut st = journal::load_state().unwrap_or_default();
             st.preserve_cdp = true;
-            st.last_relaunch_error = None;
             let _ = journal::save_state(&st);
-            match relaunch::spawn_detached_relaunch(
-                450,
-                true,
-                st.allow_partial,
-                false,
-                false,
-                &st.extra_launch_args,
-            ) {
-                Ok(_) => write_json(
-                    &mut stream,
-                    200,
-                    &serde_json::json!({ "ok": true, "restarting": true, "shortcuts": shortcuts }),
-                ),
-                Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
-            }
-        }
-        ("POST", "/api/cancel-auto-repatch") => {
-            let cancelled = shared.lock().ok().and_then(|mut g| {
-                let p = g.auto_repatch.take();
-                if let Some(ref pend) = p {
-                    g.dismissed_sha = Some(pend.sha256.clone());
-                }
-                p
-            });
-            if let Some(pend) = cancelled {
-                let mut st = journal::load_state().unwrap_or_default();
-                st.last_auto_relaunch_sha256 = Some(pend.sha256);
-                let _ = journal::save_state(&st);
-            }
-            write_json(&mut stream, 200, &serde_json::json!({ "ok": true }))
+            write_json(
+                &mut stream,
+                200,
+                &serde_json::json!({
+                    "ok": true,
+                    "restart_required": true,
+                    "shortcuts": shortcuts,
+                }),
+            )
         }
         ("POST", "/api/toast-preview") => {
-            let nonce = format!("preview-{}", journal::unix_now());
+            let st = journal::load_state().unwrap_or_default();
+            let lang = resolve_ui_lang(st.ui_lang.as_deref());
+            let is_zh = lang == Lang::Zh;
+            i18n::init(Some(lang));
+            let prof = st.saved_profile.unwrap_or_default();
+            let ctx = i18n::fmt_tokens(prof.context_limit.unwrap_or(734_000));
             let cdp_on = cdp::read_active_port().is_some();
             if cdp_on {
                 if let Ok(mut g) = shared.lock() {
-                    g.pending_preview_toast = Some(nonce);
+                    g.pending_toast = Some(PendingToast {
+                        id: format!("preview-{}", journal::unix_now()),
+                        title: if is_zh {
+                            format!("{ctx} 已生效")
+                        } else {
+                            format!("{ctx} active")
+                        },
+                        body: i18n::fmt_profile_brief(&prof),
+                    });
                 }
             }
             write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "cdp_connected": cdp_on }))
         }
         _ => write_resp(&mut stream, 404, "text/plain", b"Not found"),
     }
+}
+
+fn apply_all_hot(shared: &Arc<Mutex<SharedState>>, prof: &PatchProfile) -> Result<(usize, bool)> {
+    let mut st = journal::load_state().unwrap_or_default();
+    st.saved_profile = Some(prof.clone());
+    journal::save_state(&st)?;
+    let specs = rules::load_rules(st.rules_override_path.as_deref().map(std::path::Path::new))?;
+    let targets = discovery::discover_all();
+    if targets.is_empty() {
+        return Err(UnlockError::NoTargets);
+    }
+
+    let mut patched = 0usize;
+    let mut restart_required = false;
+    let mut ide_err: Option<UnlockError> = None;
+
+    for t in &targets {
+        let opts = ApplyOptions {
+            allow_partial: st.allow_partial,
+            ..ApplyOptions::default()
+        };
+        match engine::apply_patch(&t.path, prof, &specs, &opts) {
+            Ok(out) => {
+                if matches!(out.status.as_str(), "patched" | "repatched" | "restored-to-stock") {
+                    patched += 1;
+                }
+                if t.kind == TargetKind::Ide && out.restart_required {
+                    restart_required = true;
+                }
+            }
+            Err(e) => {
+                if t.kind == TargetKind::Ide {
+                    ide_err = Some(e);
+                }
+            }
+        }
+    }
+
+    if let Ok(mut g) = shared.lock() {
+        g.last_scan = None;
+    }
+    if let Some(err) = ide_err {
+        return Err(err);
+    }
+    Ok((patched, restart_required))
+}
+
+fn restore_all_hot(shared: &Arc<Mutex<SharedState>>) -> Result<(usize, bool)> {
+    let targets = discovery::discover_all();
+    if targets.is_empty() {
+        return Err(UnlockError::NoTargets);
+    }
+    let mut restored = 0usize;
+    let mut restart_required = false;
+    let mut ide_err: Option<UnlockError> = None;
+
+    for t in &targets {
+        match engine::restore_binary(&t.path, false, false, false) {
+            Ok(out) => {
+                if out.status == "restored" {
+                    restored += 1;
+                }
+                if t.kind == TargetKind::Ide && out.restart_required {
+                    restart_required = true;
+                }
+            }
+            Err(UnlockError::Journal(_)) => {}
+            Err(e) => {
+                if t.kind == TargetKind::Ide {
+                    ide_err = Some(e);
+                }
+            }
+        }
+    }
+
+    if let Ok(mut st) = journal::load_state() {
+        st.last_notified_patched_sha256 = None;
+        let _ = journal::save_state(&st);
+    }
+    if let Ok(mut g) = shared.lock() {
+        g.last_scan = None;
+    }
+    if let Some(err) = ide_err {
+        return Err(err);
+    }
+    Ok((restored, restart_required))
 }
 
 fn parse_profile_body(body: &[u8]) -> Result<PatchProfile> {

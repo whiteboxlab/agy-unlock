@@ -11,7 +11,6 @@ pub mod i18n;
 pub mod journal;
 pub mod plugin;
 pub mod process;
-pub mod relaunch;
 pub mod rules;
 pub mod service;
 pub mod shim;

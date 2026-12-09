@@ -61,6 +61,7 @@ pub struct TargetStatus {
     pub has_full_backup: bool,
     pub pending: Option<PendingEntry>,
     pub blocking_processes: Vec<BlockingProcess>,
+    pub restart_required: bool,
     pub cli_autocompact_env_active: Option<String>,
 }
 
@@ -104,6 +105,7 @@ pub struct ApplyOutcome {
     pub skipped_rules: Vec<String>,
     pub full_backup_path: Option<String>,
     pub journal_path: Option<String>,
+    pub restart_required: bool,
     pub plan: PatchPlan,
 }
 
@@ -117,6 +119,7 @@ pub struct RestoreOutcome {
     pub method: String,
     pub hunks_reverted: usize,
     pub verified_bit_exact: bool,
+    pub restart_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -244,6 +247,7 @@ pub fn inspect_status(
 
     let pending = journal::get_pending(path)?;
     let blocking_processes = process::find_locking_processes(path);
+    let restart_required = journal::check_restart_required(path, &sha256);
     let cli_autocompact_env_active = if slices.iter().any(|s| s.has_cli_autocompact_env) {
         std::env::var("AGY_CLI_AUTO_COMPACT_OVERRIDE")
             .ok()
@@ -271,6 +275,7 @@ pub fn inspect_status(
         has_full_backup,
         pending,
         blocking_processes,
+        restart_required,
         cli_autocompact_env_active,
     })
 }
@@ -420,6 +425,7 @@ pub fn apply_patch(
                 hunks: vec![],
                 blocking_processes: process::find_locking_processes(path),
             };
+            let restart_required = journal::check_restart_required(path, &current_sha256);
             return Ok(ApplyOutcome {
                 target_path: path.to_string_lossy().into_owned(),
                 status: "up-to-date".into(),
@@ -437,6 +443,7 @@ pub fn apply_patch(
                 journal_path: journal::journal_path_for(path)
                     .ok()
                     .map(|p| p.to_string_lossy().into_owned()),
+                restart_required,
                 plan,
             });
         }
@@ -507,12 +514,13 @@ pub fn apply_patch(
                 .as_ref()
                 .and_then(|j| j.full_backup_path.clone()),
             journal_path: None,
+            restart_required: false,
             plan,
         });
     }
 
-    // Handle active file locks cleanly before copying 250 MB.
-    if let Err(lock_err) = ensure_target_writable(path, &current_sha256, opts) {
+    // Verify we can replace target (direct write or running-exe hot-rename) before copying 250 MB.
+    if let Err(lock_err) = ensure_target_replaceable(path, &current_sha256, opts) {
         if opts.defer_if_locked {
             let reason = lock_err.to_string();
             journal::set_pending(path, &current_sha256, &reason)?;
@@ -533,6 +541,7 @@ pub fn apply_patch(
                     .as_ref()
                     .and_then(|j| j.full_backup_path.clone()),
                 journal_path: None,
+                restart_required: false,
                 plan,
             });
         }
@@ -566,6 +575,7 @@ pub fn apply_patch(
                 skipped_rules: plan.skipped_rules.clone(),
                 full_backup_path: None,
                 journal_path: None,
+                restart_required: res.restart_required,
                 plan,
             });
         }
@@ -584,6 +594,7 @@ pub fn apply_patch(
             skipped_rules: plan.skipped_rules.clone(),
             full_backup_path: None,
             journal_path: None,
+            restart_required: false,
             plan,
         });
     }
@@ -672,22 +683,35 @@ pub fn apply_patch(
         full_backup_path: full_backup_path.clone(),
     };
 
+    // Capture locking PIDs right before hot-swap so we can track restart-required state cleanly.
+    let pre_swap_pids: Vec<u32> = process::find_locking_processes(path)
+        .into_iter()
+        .map(|p| p.pid)
+        .collect();
+
     // Crash-safe ordering: persist Undo Journal BEFORE atomic replace, roll back journal if swap fails.
     let jpath = journal::save_journal(path, &new_journal)?;
-    if let Err(err) = journal::replace_file(&stage_path, path) {
-        match existing_journal {
-            Some(ref old) => {
-                let _ = journal::save_journal(path, old);
+    let hot_swapped = match journal::replace_executable_hot(&stage_path, path) {
+        Ok(swapped) => swapped,
+        Err(err) => {
+            match existing_journal {
+                Some(ref old) => {
+                    let _ = journal::save_journal(path, old);
+                }
+                None => {
+                    let _ = journal::remove_journal(path);
+                }
             }
-            None => {
-                let _ = journal::remove_journal(path);
-            }
+            return Err(err);
         }
-        return Err(err);
-    }
+    };
 
     // Disarm cleanup guard after successful rename and drop any superseded full backups.
     std::mem::forget(_stage_guard);
+    if hot_swapped {
+        let _ = journal::record_restart_pending(path, &current_sha256, &pre_swap_pids);
+    }
+    let restart_required = hot_swapped || journal::check_restart_required(path, &final_sha256);
     let _ = journal::clear_pending(path);
     let _ = journal::prune_old_backups_for(path, full_backup_path.as_deref());
 
@@ -708,6 +732,7 @@ pub fn apply_patch(
         skipped_rules: plan.skipped_rules.clone(),
         full_backup_path,
         journal_path: Some(jpath.to_string_lossy().into_owned()),
+        restart_required,
         plan,
     })
 }
@@ -732,6 +757,7 @@ pub fn restore_binary(
             let _ = journal::remove_journal(path);
             let _ = journal::clear_pending(path);
         }
+        let restart_required = journal::check_restart_required(path, &before_sha);
         return Ok(RestoreOutcome {
             target_path: path.to_string_lossy().into_owned(),
             status: "already-stock".into(),
@@ -741,6 +767,7 @@ pub fn restore_binary(
             method: "noop".into(),
             hunks_reverted: 0,
             verified_bit_exact: true,
+            restart_required,
         });
     }
 
@@ -786,9 +813,10 @@ pub fn restore_binary(
                 method: "full-backup".into(),
                 hunks_reverted: jr.hunks.len(),
                 verified_bit_exact: true,
+                restart_required: false,
             });
         }
-        ensure_target_writable(
+        ensure_target_replaceable(
             path,
             &before_sha,
             &ApplyOptions {
@@ -806,8 +834,16 @@ pub fn restore_binary(
                 "staged backup failed SHA-256 verification".into(),
             ));
         }
-        journal::replace_file(&stage, path)?;
+        let pre_pids: Vec<u32> = process::find_locking_processes(path)
+            .into_iter()
+            .map(|p| p.pid)
+            .collect();
+        let hot_swapped = journal::replace_executable_hot(&stage, path)?;
         std::mem::forget(_guard);
+        if hot_swapped {
+            let _ = journal::record_restart_pending(path, &before_sha, &pre_pids);
+        }
+        let restart_required = journal::check_restart_required(path, &stage_sha);
         let _ = journal::remove_journal(path);
         let _ = journal::clear_pending(path);
         let _ = fs::remove_file(bak_path);
@@ -820,6 +856,7 @@ pub fn restore_binary(
             method: "full-backup".into(),
             hunks_reverted: jr.hunks.len(),
             verified_bit_exact: true,
+            restart_required,
         });
     }
 
@@ -849,10 +886,11 @@ pub fn restore_binary(
             method: "undo-journal".into(),
             hunks_reverted: jr.hunks.len(),
             verified_bit_exact: true,
+            restart_required: false,
         });
     }
 
-    ensure_target_writable(
+    ensure_target_replaceable(
         path,
         &before_sha,
         &ApplyOptions {
@@ -877,8 +915,16 @@ pub fn restore_binary(
         )));
     }
 
-    journal::replace_file(&stage, path)?;
+    let pre_pids: Vec<u32> = process::find_locking_processes(path)
+        .into_iter()
+        .map(|p| p.pid)
+        .collect();
+    let hot_swapped = journal::replace_executable_hot(&stage, path)?;
     std::mem::forget(_guard);
+    if hot_swapped {
+        let _ = journal::record_restart_pending(path, &before_sha, &pre_pids);
+    }
+    let restart_required = journal::check_restart_required(path, &restored_sha);
     let _ = journal::remove_journal(path);
     let _ = journal::clear_pending(path);
 
@@ -891,6 +937,7 @@ pub fn restore_binary(
         method: "undo-journal".into(),
         hunks_reverted: jr.hunks.len(),
         verified_bit_exact: true,
+        restart_required,
     })
 }
 
@@ -1152,15 +1199,15 @@ fn ensure_full_backup(
     Ok(Some(dest.to_string_lossy().into_owned()))
 }
 
-fn ensure_target_writable(path: &Path, _sha: &str, opts: &ApplyOptions) -> Result<()> {
-    if process::probe_writable(path) {
+fn ensure_target_replaceable(path: &Path, _sha: &str, opts: &ApplyOptions) -> Result<()> {
+    if process::probe_replaceable(path) {
         return Ok(());
     }
     let blockers = process::find_locking_processes(path);
     if opts.kill_blockers && !blockers.is_empty() {
         process::terminate_blockers(&blockers, opts.force_kill_self)?;
         for _ in 0..20 {
-            if process::probe_writable(path) {
+            if process::probe_replaceable(path) {
                 return Ok(());
             }
             std::thread::sleep(std::time::Duration::from_millis(150));
@@ -1169,7 +1216,7 @@ fn ensure_target_writable(path: &Path, _sha: &str, opts: &ApplyOptions) -> Resul
     let updated = process::find_locking_processes(path);
     let summary = if updated.is_empty() {
         format!(
-            "`{}` is locked or not writable (close Antigravity / agy processes or check permissions)",
+            "`{}` cannot be replaced (check directory permissions or close Antigravity / agy processes)",
             path.display()
         )
     } else {
@@ -1179,7 +1226,7 @@ fn ensure_target_writable(path: &Path, _sha: &str, opts: &ApplyOptions) -> Resul
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "`{}` held by: {list} (close them, pass --defer to queue, or pass --kill to stop them)",
+            "`{}` held exclusively by: {list} (close them and retry, or pass --defer)",
             path.display()
         )
     };

@@ -259,21 +259,11 @@
     align-items: center;
     gap: 8px;
   }
-  .btn-cancel {
-    appearance: none;
-    border: 1px solid var(--line-strong);
-    background: transparent;
-    color: var(--ink-2);
-    border-radius: 8px;
-    height: 36px;
-    padding: 0 12px;
-    cursor: pointer;
-    font: 500 12.5px/1 var(--sans);
-    white-space: nowrap;
-    flex: none;
-    transition: background .14s ease, color .14s ease;
+  .restart-hint {
+    font-size: 12px;
+    color: var(--warn-ink);
+    line-height: 1.4;
   }
-  .btn-cancel:hover { background: var(--elev-hover); color: var(--ink); }
   .btn-sub {
     appearance: none;
     border: 1px solid var(--line-strong);
@@ -553,9 +543,10 @@
       </div>
     </div>
 
+    <div class="restart-hint hidden" id="restartHint"></div>
+
     <div class="cta-row hidden" id="ctaRow">
-      <button class="btn-cta" id="btnPrimary" type="button">应用并重启</button>
-      <button class="btn-cancel hidden" id="btnCancelAuto" type="button" data-i18n="cancel">取消</button>
+      <button class="btn-cta" id="btnPrimary" type="button">应用补丁</button>
     </div>
   </section>
 
@@ -646,21 +637,25 @@ const DICT = {
     sec_targets: '客户端', sec_auto: '设置',
     p_auto_t: '桌面端自动续补', p_toast_t: '轻提示', p_badge_t: '底栏状态', p_shim_t: 'CLI 自动续补',
     t_change: '变更', t_always: '每次', t_off: '关',
-    restore: '还原原版', restore_arm: '确认还原', test_toast: '预览提示', cancel: '取消', enable_cdp: '开启窗口提示',
-    st_ok: '已生效', st_partial: '部分生效', st_updated: '待续补', st_upgrade: '可升级', st_stock: '原版',
-    cta_repatch: '续补并重启', cta_upgrade: '升级并重启', cta_apply_new: '应用并重启', cta_unlock: '应用并重启',
-    cta_auto_cd: 's 后自动续补 · 立即重启',
+    restore: '还原原版', restore_arm: '确认还原', test_toast: '预览提示', enable_cdp: '开启窗口提示',
+    st_ok: '已生效', st_partial: '部分生效', st_restart: '已就绪 · 待重启', st_stock_restart: '原版 · 待重启', st_updated: '待续补', st_upgrade: '可升级', st_stock: '原版',
+    hint_restart_patch: '补丁已写入，手动重启 Antigravity 即可生效',
+    hint_restart_restore: '已还原官方原版，手动重启 Antigravity 生效',
+    cta_repatch: '立即打补丁', cta_upgrade: '升级补丁', cta_apply_new: '应用档位', cta_unlock: '应用补丁',
+    cta_busy: '正在写入…',
     t_desktop: 'Desktop', t_cli: 'agy CLI',
     cli_patch_btn: '补丁',
-    msg_restarting: '正在重启应用…',
-    msg_restoring: '正在还原并重启…',
-    msg_cdp_enabling: '已开启本机 CDP，正在重启…',
-    msg_cancelled: '已取消本次自动续补',
+    msg_applied_restart: '补丁已写入，手动重启 Antigravity 即可生效',
+    msg_applied_ok: '补丁已写入',
+    msg_restored_restart: '已还原官方原版，手动重启 Antigravity 生效',
+    msg_restored_ok: '已还原官方原版',
+    msg_cdp_enabling: '已开启本机 CDP，手动重启 Antigravity 生效',
     msg_saved: '已保存',
     msg_toast_sent: '已触发轻提示',
-    msg_toast_local: '需先运行 agy-unlock cdp enable',
+    msg_toast_local: '需先开启本机 CDP 并重启 Antigravity',
     confirm_restore: '再点一次确认还原官方原版',
     tab_need: '待续补',
+    tab_restart: '待重启',
   },
   en: {
     m_ctx: 'Context', m_rf: 'Rule file', m_rb: 'Rules budget',
@@ -668,21 +663,25 @@ const DICT = {
     sec_targets: 'Targets', sec_auto: 'Preferences',
     p_auto_t: 'Desktop auto-repatch', p_toast_t: 'Toast', p_badge_t: 'Footer status', p_shim_t: 'CLI auto-repatch',
     t_change: 'Once', t_always: 'Always', t_off: 'Off',
-    restore: 'Restore', restore_arm: 'Confirm restore', test_toast: 'Preview toast', cancel: 'Cancel', enable_cdp: 'Enable in-app hints',
-    st_ok: 'Active', st_partial: 'Partial', st_updated: 'Repatch', st_upgrade: 'Update', st_stock: 'Stock',
-    cta_repatch: 'Repatch & Restart', cta_upgrade: 'Update & Restart', cta_apply_new: 'Apply & Restart', cta_unlock: 'Apply & Restart',
-    cta_auto_cd: 's · Restart now',
+    restore: 'Restore', restore_arm: 'Confirm restore', test_toast: 'Preview toast', enable_cdp: 'Enable in-app hints',
+    st_ok: 'Active', st_partial: 'Partial', st_restart: 'Ready · Restart', st_stock_restart: 'Stock · Restart', st_updated: 'Repatch', st_upgrade: 'Update', st_stock: 'Stock',
+    hint_restart_patch: 'Patch written — restart Antigravity to activate',
+    hint_restart_restore: 'Original restored — restart Antigravity to activate',
+    cta_repatch: 'Patch now', cta_upgrade: 'Update patch', cta_apply_new: 'Apply preset', cta_unlock: 'Apply patch',
+    cta_busy: 'Patching…',
     t_desktop: 'Desktop', t_cli: 'agy CLI',
     cli_patch_btn: 'Patch',
-    msg_restarting: 'Restarting…',
-    msg_restoring: 'Restoring…',
-    msg_cdp_enabling: 'Loopback CDP enabled, restarting…',
-    msg_cancelled: 'Auto-repatch canceled for this build',
+    msg_applied_restart: 'Patch written — restart Antigravity to activate',
+    msg_applied_ok: 'Patch applied',
+    msg_restored_restart: 'Original restored — restart Antigravity to activate',
+    msg_restored_ok: 'Original restored',
+    msg_cdp_enabling: 'Loopback CDP enabled — restart Antigravity to activate',
     msg_saved: 'Saved',
     msg_toast_sent: 'Toast shown',
-    msg_toast_local: 'Run agy-unlock cdp enable first',
+    msg_toast_local: 'Enable loopback CDP and restart Antigravity first',
     confirm_restore: 'Click again to restore original binary',
     tab_need: 'Repatch',
+    tab_restart: 'Restart',
   },
 };
 
@@ -690,7 +689,6 @@ let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'e
 let serverData = null;
 let selected = { ...PRESETS.extended, preset: 'extended' };
 let restoreArmed = false;
-let shownRelaunchErr = null;
 
 function tr(k) { return (DICT[lang] && DICT[lang][k]) || DICT.en[k] || k; }
 
@@ -793,6 +791,7 @@ function render() {
   let label = tr('st_stock');
   let cta = tr('cta_unlock');
   let showCta = true;
+  let restartHintText = '';
   let tabTitle = 'agy-unlock';
   let showCtx = 256000, showRf = 24000, showRb = 20000;
   let isPreviewDiff = false;
@@ -808,6 +807,14 @@ function render() {
       showRb  = (ap && ap.rules_budget) || 20000;
       if (ide.patch_upgrade_available) {
         cls = 'warn'; label = tr('st_upgrade'); cta = tr('cta_upgrade'); showCta = true; tabTitle = tr('tab_need');
+      } else if (ide.restart_required) {
+        cls = 'warn';
+        label = tr('st_restart');
+        restartHintText = tr('hint_restart_patch');
+        tabTitle = tr('tab_restart');
+        isPreviewDiff = profileDiffers(ap);
+        showCta = isPreviewDiff;
+        cta = tr('cta_apply_new');
       } else {
         cls = 'ok';
         label = ide.state === 'patched' ? tr('st_ok') : tr('st_partial');
@@ -816,6 +823,13 @@ function render() {
         showCta = isPreviewDiff;
         cta = tr('cta_apply_new');
       }
+    } else if (ide.restart_required) {
+      cls = 'warn';
+      label = tr('st_stock_restart');
+      restartHintText = tr('hint_restart_restore');
+      tabTitle = tr('tab_restart');
+      showCta = true;
+      cta = tr('cta_unlock');
     }
   }
 
@@ -823,15 +837,15 @@ function render() {
   dot.className = 'dot ' + cls;
   stText.textContent = label;
 
+  const hintEl = document.getElementById('restartHint');
+  hintEl.textContent = restartHintText;
+  hintEl.classList.toggle('hidden', !restartHintText);
+
   const ctaRow = document.getElementById('ctaRow');
-  const cancelBtn = document.getElementById('btnCancelAuto');
-  const cdSecs = (cls === 'warn' && typeof serverData.auto_repatch_secs === 'number' && serverData.auto_repatch_secs > 0)
-    ? serverData.auto_repatch_secs : 0;
   ctaRow.classList.toggle('hidden', !showCta);
-  btn.className = 'btn-cta' + (cls === 'warn' ? ' warn' : '');
-  btn.textContent = cdSecs > 0 ? (cdSecs + tr('cta_auto_cd')) : cta;
-  btn.disabled = false;
-  cancelBtn.classList.toggle('hidden', cdSecs <= 0);
+  btn.className = 'btn-cta' + (cls === 'warn' && !isPreviewDiff ? ' warn' : '');
+  btn.textContent = serverData.patching ? tr('cta_busy') : cta;
+  btn.disabled = Boolean(serverData.patching);
 
   if (isPreviewDiff) {
     renderMeters(selected.context_limit, selected.rule_file_bytes, selected.rules_budget, 'ok');
@@ -856,11 +870,12 @@ function render() {
   for (const t of targets) {
     const row = document.createElement('div');
     row.className = 's-row';
-    const isOk = t.state === 'patched' && !t.patch_upgrade_available;
-    const isWarn = t.state === 'updated-needs-repatch' || t.patch_upgrade_available || t.state === 'patched-partial';
+    const isOk = t.state === 'patched' && !t.patch_upgrade_available && !t.restart_required;
+    const isWarn = t.state === 'updated-needs-repatch' || t.patch_upgrade_available || t.state === 'patched-partial' || t.restart_required;
     const dCls = isWarn ? 'warn' : isOk ? 'ok' : 'stock';
     const cTxt = t.state === 'updated-needs-repatch' ? tr('st_updated')
       : t.patch_upgrade_available ? tr('st_upgrade')
+      : t.restart_required ? (t.state === 'stock' ? tr('st_stock_restart') : tr('st_restart'))
       : t.state === 'patched' ? tr('st_ok')
       : t.state === 'patched-partial' ? tr('st_partial')
       : tr('st_stock');
@@ -889,9 +904,9 @@ function render() {
   document.getElementById('cdpNote').classList.toggle('hidden', Boolean(serverData.cdp_connected));
 }
 
-async function refresh(syncProfile = false) {
+async function refresh(syncProfile = false, force = false) {
   try {
-    const res = await apiFetch('/api/status');
+    const res = await apiFetch('/api/status', force ? { force: true } : {});
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     serverData = data;
@@ -910,10 +925,6 @@ async function refresh(syncProfile = false) {
       document.getElementById('inRb').value = selected.rules_budget;
     }
     render();
-    if (data.last_relaunch_error && data.last_relaunch_error !== shownRelaunchErr) {
-      shownRelaunchErr = data.last_relaunch_error;
-      showLocalToast(data.last_relaunch_error, 'err');
-    }
   } catch (err) {
     showLocalToast(String(err.message || err), 'err');
   }
@@ -975,18 +986,21 @@ document.getElementById('btnLang').addEventListener('click', () => {
   savePrefs({ lang });
 });
 
-document.getElementById('btnRefresh').addEventListener('click', () => refresh(false));
+document.getElementById('btnRefresh').addEventListener('click', () => refresh(false, true));
 
 document.getElementById('btnPrimary').addEventListener('click', async () => {
   const btn = document.getElementById('btnPrimary');
   btn.disabled = true;
+  btn.textContent = tr('cta_busy');
   try {
-    const res = await apiFetch('/api/apply-relaunch', selected);
+    const res = await apiFetch('/api/apply', selected);
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    showLocalToast(tr('msg_restarting'), 'ok');
+    showLocalToast(data.restart_required ? tr('msg_applied_restart') : tr('msg_applied_ok'), 'ok');
+    await refresh(true, true);
   } catch (err) {
     btn.disabled = false;
+    render();
     showLocalToast(String(err.message || err), 'err');
   }
 });
@@ -1014,16 +1028,6 @@ document.getElementById('swShim').addEventListener('click', async () => {
 
 document.querySelectorAll('#toastSeg button').forEach(b => {
   b.addEventListener('click', () => savePrefs({ toast_policy: b.dataset.toast }));
-});
-
-document.getElementById('btnCancelAuto').addEventListener('click', async () => {
-  try {
-    await apiFetch('/api/cancel-auto-repatch');
-    showLocalToast(tr('msg_cancelled'), 'ok');
-    refresh(false);
-  } catch (err) {
-    showLocalToast(String(err.message || err), 'err');
-  }
 });
 
 document.getElementById('cdpNote').addEventListener('click', async () => {
@@ -1061,10 +1065,11 @@ document.getElementById('btnRestore').addEventListener('click', async () => {
   restoreArmed = false;
   applyI18n();
   try {
-    const res = await apiFetch('/api/restore-relaunch');
+    const res = await apiFetch('/api/restore');
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    showLocalToast(tr('msg_restoring'), 'ok');
+    showLocalToast(data.restart_required ? tr('msg_restored_restart') : tr('msg_restored_ok'), 'ok');
+    await refresh(false, true);
   } catch (err) {
     showLocalToast(String(err.message || err), 'err');
   }

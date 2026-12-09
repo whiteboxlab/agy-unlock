@@ -1,9 +1,9 @@
 use crate::error::{Result, UnlockError};
-use crate::relaunch;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// Optional CDP-based in-app overlay state pushed strictly over `127.0.0.1` when Antigravity
@@ -13,15 +13,13 @@ use std::time::Duration;
 pub struct OverlayState {
     pub version: String,
     pub lang: String,
-    /// `patched` | `updated` | `upgrade` | `stock`
+    /// `patched` | `restart-required` | `updated` | `upgrade` | `stock`
     pub status: String,
     pub context_label: String,
     pub brief: String,
     pub ide_version: Option<String>,
     pub show_footer_badge: bool,
     pub show_update_bar: bool,
-    /// When `Some(n)`, render an in-app auto-repatch countdown (`n` seconds left) with Cancel & Restart Now buttons.
-    pub auto_repatch_secs: Option<u32>,
     /// Non-empty unique nonce triggers a single fade-in/fade-out in-app toast inside Antigravity.
     pub toast_id: Option<String>,
     pub toast_title: Option<String>,
@@ -40,7 +38,7 @@ struct CdpTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CdpAction {
-    Relaunch,
+    PatchNow,
     DismissUpdate,
     HideFooterBadge,
 }
@@ -48,7 +46,7 @@ pub enum CdpAction {
 /// Map the string polled from `window.__agyUnlockPendingAction` to a typed action.
 pub fn parse_cdp_action(raw: Option<&str>) -> Option<CdpAction> {
     match raw {
-        Some("relaunch") => Some(CdpAction::Relaunch),
+        Some("patch_now") => Some(CdpAction::PatchNow),
         Some("dismiss") => Some(CdpAction::DismissUpdate),
         Some("hide_badge") => Some(CdpAction::HideFooterBadge),
         _ => None,
@@ -62,9 +60,33 @@ pub struct CdpShortcutStatus {
     pub detail: String,
 }
 
+/// Return path to Antigravity's Electron `DevToolsActivePort` file.
+pub fn devtools_active_port_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        std::env::var_os("APPDATA")
+            .map(|a| PathBuf::from(a).join("Antigravity").join("DevToolsActivePort"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME").map(|h| {
+            PathBuf::from(h).join("Library/Application Support/Antigravity/DevToolsActivePort")
+        })
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(|x| PathBuf::from(x).join("Antigravity/DevToolsActivePort"))
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|h| PathBuf::from(h).join(".config/Antigravity/DevToolsActivePort"))
+            })
+    }
+}
+
 /// Read local Antigravity `DevToolsActivePort` strictly validating loopback port `1..=65535`.
 pub fn read_active_port() -> Option<u16> {
-    let p = relaunch::devtools_active_port_path()?;
+    let p = devtools_active_port_path()?;
     let text = std::fs::read_to_string(p).ok()?;
     let first = text.lines().next()?.trim();
     let port: u16 = first.parse().ok()?;
@@ -76,7 +98,7 @@ pub fn read_active_port() -> Option<u16> {
 }
 
 pub fn shortcut_status() -> CdpShortcutStatus {
-    let pf = relaunch::devtools_active_port_path();
+    let pf = devtools_active_port_path();
     let port = read_active_port();
     let detail = match port {
         Some(p) => format!("CDP connected on 127.0.0.1:{p}"),
@@ -227,7 +249,7 @@ Write-Output "$updated/$total"
     {
         let _ = enable;
         Err(UnlockError::Config(
-            "Launch Antigravity with `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` (or run `agy-unlock relaunch --cdp`)"
+            "Launch Antigravity with `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` to enable optional in-app overlays"
                 .into(),
         ))
     }
@@ -460,8 +482,9 @@ fn build_overlay_script(state_json: &str) -> String {
     host.attachShadow({{ mode: 'open' }});
   }}
   const sr = host.shadowRoot;
-  if (host.dataset.ver !== '2') {{
-    host.dataset.ver = '2';
+  if (host.dataset.ver !== '3') {{
+    host.dataset.ver = '3';
+    if (window.__agyUnlockCdTimer) {{ clearInterval(window.__agyUnlockCdTimer); delete window.__agyUnlockCdTimer; }}
     document.querySelectorAll('[data-agy-unlock-pill]').forEach(p => p.remove());
     sr.innerHTML = `<style>
       :host {{ all: initial; font-family: 'Inter','PingFang SC','Microsoft YaHei',system-ui,sans-serif; }}
@@ -555,88 +578,36 @@ fn build_overlay_script(state_json: &str) -> String {
     setTimeout(close, 4200);
   }}
 
-  // 2. Refined monochrome in-app Update Action Bar (with live countdown in Auto mode)
+  // 2. Refined monochrome in-app Update Action Bar (in-place hot-patch, zero forced restart)
   let bar = sr.getElementById('agy-update-bar');
-  const isCountdown = typeof S.auto_repatch_secs === 'number' && S.auto_repatch_secs > 0;
-  const barMode = isCountdown ? 'auto' : 'manual';
   if (S.show_update_bar) {{
-    if (bar && bar.dataset.mode !== barMode) {{
-      if (window.__agyUnlockCdTimer) {{ clearInterval(window.__agyUnlockCdTimer); delete window.__agyUnlockCdTimer; }}
-      bar.remove();
-      bar = null;
-    }}
     if (!bar) {{
       bar = document.createElement('div');
       bar.id = 'agy-update-bar';
-      bar.dataset.mode = barMode;
       bar.className = 'card';
-      if (isCountdown) {{
-        let left = Math.max(1, Math.round(S.auto_repatch_secs));
-        bar.dataset.left = String(left);
-        const fmtTitle = (n) => isZh
-          ? `检测到更新，${{n}}s 后自动续补重启`
-          : `Update detected — repatching in ${{n}}s`;
-        bar.innerHTML = `<span class="dot warn"></span><div class="copy"><div class="ttl"></div><div class="sub"></div></div><button class="btn" id="cdGo"></button><button class="btn-ghost" id="cdNo"></button>`;
-        const ttl = bar.querySelector('.ttl');
-        ttl.textContent = fmtTitle(left);
-        bar.querySelector('.sub').textContent = S.brief;
-        const go = bar.querySelector('#cdGo');
-        const no = bar.querySelector('#cdNo');
-        go.textContent = isZh ? '立即重启' : 'Restart';
-        no.textContent = isZh ? '取消' : 'Cancel';
-        const stopTimer = () => {{ if (window.__agyUnlockCdTimer) {{ clearInterval(window.__agyUnlockCdTimer); delete window.__agyUnlockCdTimer; }} }};
-        stopTimer();
-        window.__agyUnlockCdTimer = setInterval(() => {{
-          left = Math.max(0, left - 1);
-          bar.dataset.left = String(left);
-          if (left <= 0) {{
-            stopTimer();
-            ttl.textContent = isZh ? '正在续补并重启…' : 'Repatching & restarting…';
-            go.disabled = true;
-            no.disabled = true;
-          }} else {{
-            ttl.textContent = fmtTitle(left);
-          }}
-        }}, 1000);
-        go.addEventListener('click', () => {{
-          stopTimer();
-          go.disabled = true;
-          no.disabled = true;
-          go.textContent = isZh ? '重启中…' : 'Restarting…';
-          window.__agyUnlockPendingAction = 'relaunch';
-        }});
-        no.addEventListener('click', () => {{
-          stopTimer();
-          bar.classList.remove('show');
-          setTimeout(() => bar.remove(), 200);
-          window.__agyUnlockPendingAction = 'dismiss';
-        }});
-      }} else {{
-        const title = S.status === 'upgrade'
-          ? (isZh ? 'agy-unlock 有规则更新' : 'agy-unlock rule update')
-          : (isZh ? 'Antigravity 已更新，待续补' : 'Antigravity updated — repatch ready');
-        const btnText = isZh ? '续补并重启' : 'Patch & Restart';
-        bar.innerHTML = `<span class="dot warn"></span><div class="copy"><div class="ttl"></div><div class="sub"></div></div><button class="btn"></button><button class="x" aria-label="Dismiss">×</button>`;
-        bar.querySelector('.ttl').textContent = title;
-        bar.querySelector('.sub').textContent = S.brief;
-        const btn = bar.querySelector('.btn');
-        btn.textContent = btnText;
-        btn.addEventListener('click', () => {{
-          btn.disabled = true;
-          btn.textContent = isZh ? '正在重启…' : 'Restarting…';
-          window.__agyUnlockPendingAction = 'relaunch';
-        }});
-        bar.querySelector('.x').addEventListener('click', () => {{
-          bar.classList.remove('show');
-          setTimeout(() => bar.remove(), 200);
-          window.__agyUnlockPendingAction = 'dismiss';
-        }});
-      }}
+      const title = S.status === 'upgrade'
+        ? (isZh ? 'agy-unlock 有规则更新' : 'agy-unlock rule update')
+        : (isZh ? 'Antigravity 已更新，待续补' : 'Antigravity updated — patch ready');
+      const btnText = isZh ? '立即打补丁' : 'Patch now';
+      bar.innerHTML = `<span class="dot warn"></span><div class="copy"><div class="ttl"></div><div class="sub"></div></div><button class="btn"></button><button class="x" aria-label="Dismiss">×</button>`;
+      bar.querySelector('.ttl').textContent = title;
+      bar.querySelector('.sub').textContent = S.brief;
+      const btn = bar.querySelector('.btn');
+      btn.textContent = btnText;
+      btn.addEventListener('click', () => {{
+        btn.disabled = true;
+        btn.textContent = isZh ? '写入中…' : 'Patching…';
+        window.__agyUnlockPendingAction = 'patch_now';
+      }});
+      bar.querySelector('.x').addEventListener('click', () => {{
+        bar.classList.remove('show');
+        setTimeout(() => bar.remove(), 200);
+        window.__agyUnlockPendingAction = 'dismiss';
+      }});
       stack.prepend(bar);
       requestAnimationFrame(() => bar.classList.add('show'));
     }}
   }} else if (bar) {{
-    if (window.__agyUnlockCdTimer) {{ clearInterval(window.__agyUnlockCdTimer); delete window.__agyUnlockCdTimer; }}
     bar.remove();
   }}
 
@@ -683,8 +654,10 @@ fn build_overlay_script(state_json: &str) -> String {
     const r = anchor.getBoundingClientRect();
     const st = cur.S;
     const head = st.status === 'updated' || st.status === 'upgrade'
-      ? (cur.isZh ? '点击立即续补并重启' : 'Click to repatch & restart')
-      : ('agy-unlock v' + st.version);
+      ? (cur.isZh ? '点击立即在后台打补丁' : 'Click to hot-patch in background')
+      : st.status === 'restart-required'
+        ? (cur.isZh ? '补丁已打好 · 重启 Antigravity 生效' : 'Patch ready — restart Antigravity to apply')
+        : ('agy-unlock v' + st.version);
     tip.innerHTML = `<div class="tip-head"><b></b><button class="tip-hide" type="button"></button></div><span class="tip-body"></span>`;
     tip.querySelector('b').textContent = head;
     tip.querySelector('.tip-body').textContent = st.brief;
@@ -728,13 +701,16 @@ fn build_overlay_script(state_json: &str) -> String {
     }}
     const nonMain = '[data-side-panel-composer],[data-testid="side-question-tab-content"],[data-testid="subagent-tab-composer"],[data-testid="voice-dock-composer"]';
     const footers = [...document.querySelectorAll('.agy-composer-footer > div:first-child')].filter(el => !el.closest(nonMain));
-    const isWarn = st.status === 'updated' || st.status === 'upgrade';
+    const isWarn = st.status === 'updated' || st.status === 'upgrade' || st.status === 'restart-required';
+    const isClickable = st.status === 'updated' || st.status === 'upgrade';
     const isOk = st.status === 'patched';
-    const label = isWarn
-      ? (zh ? '已更新 · 点此续补' : 'Update · Repatch')
-      : isOk
-        ? (zh ? (st.context_label + ' 已生效') : (st.context_label + ' active'))
-        : (zh ? '原版 256K' : '256K stock');
+    const label = st.status === 'restart-required'
+      ? (zh ? '待重启生效' : 'Restart to apply')
+      : isClickable
+        ? (zh ? '已更新 · 点此补丁' : 'Update · Patch')
+        : isOk
+          ? (zh ? (st.context_label + ' 已生效') : (st.context_label + ' active'))
+          : (zh ? '原版 256K' : '256K stock');
     const key = [st.status, label, isDark ? 'd' : 'l'].join('|');
 
     for (const footer of footers) {{
@@ -747,14 +723,14 @@ fn build_overlay_script(state_json: &str) -> String {
         el.addEventListener('mouseenter', () => {{
           const c = window.__agyUnlockState;
           if (!c) return;
-          const w = c.S.status === 'updated' || c.S.status === 'upgrade';
+          const w = c.S.status === 'updated' || c.S.status === 'upgrade' || c.S.status === 'restart-required';
           el.style.color = w ? (c.dark ? '#FCD34D' : '#92400E') : (c.dark ? 'rgba(244,244,245,0.88)' : 'rgba(17,24,39,0.88)');
           if (window.__agyUnlockShowTip) window.__agyUnlockShowTip(el);
         }});
         el.addEventListener('mouseleave', () => {{
           const c = window.__agyUnlockState;
           if (c) {{
-            const w = c.S.status === 'updated' || c.S.status === 'upgrade';
+            const w = c.S.status === 'updated' || c.S.status === 'upgrade' || c.S.status === 'restart-required';
             el.style.color = w ? (c.dark ? '#FBBF24' : '#B45309') : (c.dark ? 'rgba(244,244,245,0.52)' : 'rgba(17,24,39,0.54)');
           }}
           if (window.__agyUnlockHideTip) window.__agyUnlockHideTip();
@@ -762,7 +738,7 @@ fn build_overlay_script(state_json: &str) -> String {
         el.addEventListener('click', () => {{
           const cst = el.dataset.agyStatus || '';
           if (cst === 'updated' || cst === 'upgrade') {{
-            window.__agyUnlockPendingAction = 'relaunch';
+            window.__agyUnlockPendingAction = 'patch_now';
           }}
         }});
         footer.appendChild(el);
@@ -771,7 +747,7 @@ fn build_overlay_script(state_json: &str) -> String {
       el.dataset.agyKey = key;
       el.dataset.agyStatus = st.status;
       const sepColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.14)';
-      el.style.cursor = isWarn ? 'pointer' : 'default';
+      el.style.cursor = isClickable ? 'pointer' : 'default';
       el.style.color = isWarn
         ? (isDark ? '#FBBF24' : '#B45309')
         : (isDark ? 'rgba(244,244,245,0.52)' : 'rgba(17,24,39,0.54)');

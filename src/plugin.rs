@@ -12,9 +12,9 @@ const LOGO_SVG: &str = include_str!("../assets/logo.svg");
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum GuardMode {
-    /// Automatically relaunch and re-apply once per newly detected binary SHA-256 (default).
+    /// Automatically hot-patch on disk once an update is detected, then notify user to restart (default).
     Auto,
-    /// Show an in-app Antigravity panel / optional CDP bar when an update arrives.
+    /// Show an in-app Antigravity panel / optional CDP bar; hot-patch on disk when clicked.
     Prompt,
 }
 

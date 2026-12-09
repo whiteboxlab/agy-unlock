@@ -4,7 +4,6 @@ use crate::error::Result;
 use crate::i18n::{self, is_zh, t};
 use crate::journal;
 use crate::plugin::{self, GuardMode};
-use crate::relaunch::{self, RelaunchOptions};
 use crate::rules::{self, PatchProfile, Preset};
 use crate::shim;
 use colored::Colorize;
@@ -23,31 +22,28 @@ pub fn run_wizard() -> Result<()> {
 
         if is_zh() {
             println!("请选择操作：");
-            println!("  {} 一键解锁 / 切换档位 {}", "[1]".cyan().bold(), "（推荐）".dimmed());
-            println!("  {} 关闭 Antigravity、补丁并自动重开", "[2]".cyan());
-            println!("  {} 开启「更新重启自动检测」插件 + CLI 自动续补", "[3]".cyan());
-            println!("  {} 还原为官方原版", "[4]".cyan());
-            println!("  {} 关闭自动检测插件 / CLI 续补", "[5]".cyan());
+            println!("  {} 一键解锁 / 切换档位（支持运行中热替换） {}", "[1]".cyan().bold(), "（推荐）".dimmed());
+            println!("  {} 开启更新自动热续补插件 + CLI 自动续补", "[2]".cyan());
+            println!("  {} 还原为官方原版", "[3]".cyan());
+            println!("  {} 关闭自动续补插件 / CLI 续补", "[4]".cyan());
             println!("  {} 退出", "[0]".dimmed());
         } else {
             println!("Choose an action:");
-            println!("  {} Unlock / switch preset {}", "[1]".cyan().bold(), "(recommended)".dimmed());
-            println!("  {} Close Antigravity, patch, and reopen", "[2]".cyan());
-            println!("  {} Enable Update & Restart plugin + CLI auto-heal", "[3]".cyan());
-            println!("  {} Restore original signed binary", "[4]".cyan());
-            println!("  {} Disable plugin / CLI auto-heal", "[5]".cyan());
+            println!("  {} Unlock / switch preset (hot-swaps even while running) {}", "[1]".cyan().bold(), "(recommended)".dimmed());
+            println!("  {} Enable auto hot-patch plugin + CLI auto-heal", "[2]".cyan());
+            println!("  {} Restore original signed binary", "[3]".cyan());
+            println!("  {} Disable plugin / CLI auto-heal", "[4]".cyan());
             println!("  {} Exit", "[0]".dimmed());
         }
 
         let ans = prompt(t("\n输入编号 [默认 1]: ", "\nChoice [1]: "))?;
         match ans.as_str() {
-            "" | "1" => do_unlock(false)?,
-            "2" => do_unlock(true)?,
-            "3" => do_enable_auto_heal()?,
-            "4" => do_restore()?,
-            "5" => do_disable_auto_heal()?,
+            "" | "1" => do_unlock()?,
+            "2" => do_enable_auto_heal()?,
+            "3" => do_restore()?,
+            "4" => do_disable_auto_heal()?,
             "0" | "q" | "quit" | "exit" => break,
-            _ => println!("{}", t("请输入 0–5。", "Please enter 0–5.").yellow()),
+            _ => println!("{}", t("请输入 0–4。", "Please enter 0–4.").yellow()),
         }
     }
     Ok(())
@@ -75,6 +71,14 @@ fn print_summary() {
             match engine::inspect_status(&item.path, &item.label, item.kind.as_str(), item.version_hint.clone()) {
                 Ok(st) => {
                     let (icon, badge, detail) = match st.state {
+                        PatchState::Patched if st.restart_required => (
+                            "↻".yellow().bold(),
+                            t("已补好，重启生效", "Patched — restart to apply").yellow().bold(),
+                            st.active_profile
+                                .as_ref()
+                                .map(i18n::fmt_profile_brief)
+                                .unwrap_or_default(),
+                        ),
                         PatchState::Patched => (
                             "✓".green().bold(),
                             t("已解锁", "Unlocked").green().bold(),
@@ -94,6 +98,11 @@ fn print_summary() {
                         PatchState::UpdatedNeedsRepatch => (
                             "↻".yellow().bold(),
                             t("已更新，需重打", "Updated — needs repatch").yellow().bold(),
+                            String::new(),
+                        ),
+                        PatchState::Stock if st.restart_required => (
+                            "↻".yellow().bold(),
+                            t("已还原，重启生效", "Restored — restart to apply").yellow().bold(),
                             String::new(),
                         ),
                         PatchState::Stock => (
@@ -127,14 +136,14 @@ fn print_summary() {
     let s_on = shim::status(None).map(|s| s.installed).unwrap_or(false);
     if is_zh() {
         println!(
-            "  {} 重启自检插件：{}  ·  CLI 自动续补：{}\n",
+            "  {} 自动续补插件：{}  ·  CLI 自动续补：{}\n",
             "·".dimmed(),
             if p_on { "已开启".green() } else { "未开启".dimmed() },
             if s_on { "已开启".green() } else { "未开启".dimmed() }
         );
     } else {
         println!(
-            "  {} Restart plugin: {}  ·  CLI shim: {}\n",
+            "  {} Auto-heal plugin: {}  ·  CLI shim: {}\n",
             "·".dimmed(),
             if p_on { "enabled".green() } else { "off".dimmed() },
             if s_on { "enabled".green() } else { "off".dimmed() }
@@ -188,59 +197,13 @@ fn pick_profile() -> Result<Option<PatchProfile>> {
     Ok(Some(p))
 }
 
-fn do_unlock(force_relaunch: bool) -> Result<()> {
+fn do_unlock() -> Result<()> {
     let Some(profile) = pick_profile()? else {
         return Ok(());
     };
     let mut st = journal::load_state()?;
     st.saved_profile = Some(profile.clone());
     journal::save_state(&st)?;
-
-    if force_relaunch {
-        println!(
-            "\n{}",
-            t(
-                "正在关闭 Antigravity、写入补丁并重新打开...",
-                "Closing Antigravity, applying patch, and reopening..."
-            )
-            .cyan()
-        );
-        let out = relaunch::run_relaunch(&RelaunchOptions {
-            profile: Some(profile.clone()),
-            rules_override: None,
-            allow_partial: false,
-            full_backup: false,
-            wait_ms: 400,
-            enable_cdp: false,
-            extra_args: vec![],
-            worker: false,
-            no_start: false,
-            quiet: false,
-            force: false,
-            restore: false,
-        })?;
-        if out.mode == "detached" {
-            println!(
-                "{} {}",
-                "✓".green().bold(),
-                t(
-                    "已交由后台执行，Antigravity 将在 3 秒内自动重启生效。",
-                    "Detached worker started; Antigravity will restart in ~3s."
-                )
-            );
-        } else {
-            println!(
-                "{} {}",
-                "✓".green().bold(),
-                if is_zh() {
-                    format!("完成（{}），已重新打开 Antigravity。", i18n::fmt_profile_brief(&profile))
-                } else {
-                    format!("Done ({}), Antigravity reopened.", i18n::fmt_profile_brief(&profile))
-                }
-            );
-        }
-        return Ok(());
-    }
 
     let targets: Vec<PathBuf> = discovery::discover_all().into_iter().map(|d| d.path).collect();
     if targets.is_empty() {
@@ -253,12 +216,11 @@ fn do_unlock(force_relaunch: bool) -> Result<()> {
         apply_list(&targets, &profile)?;
     }
 
-    // Gentle one-time prompt if plugin isn't installed yet.
     let p_on = plugin::status().map(|s| s.installed && s.enabled_in_config).unwrap_or(false);
     if !p_on {
         let ans = prompt(t(
-            "\n要顺便开启「更新重启自动检测」插件吗？（省得下次更新后失效）[Y/n]: ",
-            "\nEnable the Update & Restart guard plugin now? [Y/n]: ",
+            "\n要顺便开启「更新自动热续补」插件与 CLI 续补吗？[Y/n]: ",
+            "\nEnable the auto hot-patch plugin & CLI shim now? [Y/n]: ",
         ))?;
         if ans.is_empty() || ans.eq_ignore_ascii_case("y") || ans.eq_ignore_ascii_case("yes") {
             do_enable_auto_heal()?;
@@ -270,77 +232,59 @@ fn do_unlock(force_relaunch: bool) -> Result<()> {
 fn apply_list(paths: &[PathBuf], profile: &PatchProfile) -> Result<()> {
     let specs = rules::load_rules(None)?;
     let brief = i18n::fmt_profile_brief(profile);
-    let mut hit_locked = false;
+    let mut need_restart = false;
 
     println!();
     for p in paths {
         let name = i18n::friendly_target_name(&p.to_string_lossy());
         match engine::apply_patch(p, profile, &specs, &ApplyOptions::default()) {
-            Ok(out) => match out.status.as_str() {
-                "up-to-date" => println!("  {} {name}  {}", "·".dimmed(), t("已是最新档位，无需改动", "Already up to date").dimmed()),
-                "restored-to-stock" => println!("  {} {name}  {}", "✓".green().bold(), t("已还原为原版", "Restored to stock").green()),
-                _ => println!("  {} {name}  {}（{brief}）", "✓".green().bold(), t("已解锁", "Unlocked").green().bold()),
-            },
-            Err(crate::error::UnlockError::FileLocked(_)) => {
-                hit_locked = true;
-                println!("  {} {name}  {}", "!".yellow().bold(), t("正在运行，暂时无法直接修改", "Currently running (locked)").yellow());
+            Ok(out) => {
+                if out.restart_required {
+                    need_restart = true;
+                }
+                let tag = if out.restart_required {
+                    t("（手动重启后生效）", " (restart to activate)").yellow().to_string()
+                } else {
+                    String::new()
+                };
+                match out.status.as_str() {
+                    "up-to-date" => println!("  {} {name}  {}{tag}", "·".dimmed(), t("已是最新档位，无需改动", "Already up to date").dimmed()),
+                    "restored-to-stock" => println!("  {} {name}  {}{tag}", "✓".green().bold(), t("已还原为原版", "Restored to stock").green()),
+                    _ => println!("  {} {name}  {}（{brief}）{tag}", "✓".green().bold(), t("已解锁", "Unlocked").green().bold()),
+                }
             }
             Err(e) => println!("  {} {name}  {}: {e}", "✗".red().bold(), t("失败", "Failed").red()),
         }
     }
 
-    if hit_locked {
-        let go = prompt(t(
-            "\n是否立即自动关闭 Antigravity、补丁并重新打开？[Y/n]: ",
-            "\nClose Antigravity, apply patch, and reopen now? [Y/n]: ",
-        ))?;
-        if go.is_empty() || go.eq_ignore_ascii_case("y") || go.eq_ignore_ascii_case("yes") {
-            let out = relaunch::run_relaunch(&RelaunchOptions {
-                profile: Some(profile.clone()),
-                rules_override: None,
-                allow_partial: false,
-                full_backup: false,
-                wait_ms: 400,
-                enable_cdp: false,
-                extra_args: vec![],
-                worker: false,
-                no_start: false,
-                quiet: false,
-                force: false,
-                restore: false,
-            })?;
-            println!(
-                "  {} {}",
-                "✓".green().bold(),
-                if out.mode == "detached" {
-                    t("已交由后台执行，Antigravity 将在 3 秒内自动重启。", "Restarting Antigravity in ~3s...")
-                } else {
-                    t("已完成并重新打开 Antigravity。", "Patched and reopened Antigravity.")
-                }
-            );
-        }
-    } else {
-        println!(
-            "\n{}",
+    println!(
+        "\n{}",
+        if need_restart {
             t(
-                "下一步：重新打开 Antigravity 即可生效。",
-                "Next: reopen Antigravity for changes to take effect."
+                "下一步：手动重启 Antigravity（或新开 agy 终端）即可生效。",
+                "Next: restart Antigravity manually (or open a new `agy` terminal) to activate.",
+            )
+            .yellow()
+        } else {
+            t(
+                "下一步：直接打开 Antigravity / 运行 agy 即可生效。",
+                "Next: open Antigravity or run `agy` to use the new limits.",
             )
             .dimmed()
-        );
-    }
+        }
+    );
     Ok(())
 }
 
 fn do_enable_auto_heal() -> Result<()> {
     if is_zh() {
-        println!("\n更新重启后的触发方式（零系统弹窗）：");
-        println!("  [1] 自动续补（推荐）   — 更新重启后自动补完重开一次（同版本最多 1 次）");
-        println!("  [2] 仅窗口内提醒       — 右侧面板 / 浮层提示，点击后才重启");
+        println!("\n检测到 Antigravity 更新时的处理方式（永不强关应用、零系统弹窗）：");
+        println!("  [1] 后台自动热续补（推荐） — 更新后静默在磁盘打好补丁，轻提示你方便时手动重启");
+        println!("  [2] 仅窗口内提醒          — 右侧面板 / 浮层提示，点击「立即打补丁」后再写入");
     } else {
-        println!("\nMode when Antigravity restarts after an update (zero OS popups):");
-        println!("  [1] Automatic (recommended) — repatch & reopen once per new build");
-        println!("  [2] In-app prompt only      — side panel / bar with 1-click Patch & Restart");
+        println!("\nBehavior when Antigravity updates (never force-closes app; zero OS popups):");
+        println!("  [1] Automatic hot-patch (recommended) — patches on disk silently, reminds you to restart");
+        println!("  [2] In-app prompt only                — side panel / bar with 1-click Patch now");
     }
     let ans = prompt(t("模式 [默认 1]: ", "Mode [1]: "))?;
     let mode = if ans == "2" {
@@ -371,7 +315,7 @@ fn do_enable_auto_heal() -> Result<()> {
         "✓".green().bold(),
         t("Antigravity 应用内侧栏插件已开启", "In-app Antigravity side panel plugin installed").green(),
         if ps.mode == GuardMode::Auto {
-            t("全自动", "auto")
+            t("自动热续补", "auto hot-patch")
         } else {
             t("应用内提醒", "in-app prompt")
         }
@@ -381,8 +325,8 @@ fn do_enable_auto_heal() -> Result<()> {
             "  {} {}",
             "·".dimmed(),
             t(
-                "已为快捷方式开启本机 127.0.0.1 CDP（支持底栏「734K 已生效」与 4s 续补倒计时；撤回：agy-unlock cdp disable）",
-                "Loopback 127.0.0.1 CDP enabled on shortcuts (footer text & 4s countdown; revert: `agy-unlock cdp disable`)"
+                "已为快捷方式开启本机 127.0.0.1 CDP（支持底栏「734K 已生效」与窗口内轻提示；撤回：agy-unlock cdp disable）",
+                "Loopback 127.0.0.1 CDP enabled on shortcuts (footer text & soft toasts; revert: `agy-unlock cdp disable`)"
             )
             .dimmed()
         );
@@ -411,8 +355,8 @@ fn do_disable_auto_heal() -> Result<()> {
         "\n  {} {}",
         "✓".green().bold(),
         t(
-            "已关闭并清理重启自检插件与 CLI 自动续补。",
-            "Removed startup plugin and CLI shim."
+            "已关闭并清理自动续补插件与 CLI 自动续补。",
+            "Removed sidecar plugin and CLI shim."
         )
     );
     Ok(())
@@ -430,18 +374,12 @@ fn do_restore() -> Result<()> {
                 } else {
                     t("已还原为原版（签名已恢复）", "Restored to original (signature valid)")
                 };
-                println!("  {} {name}  {}", "✓".green().bold(), msg.green());
-            }
-            Err(crate::error::UnlockError::FileLocked(_)) => {
-                println!(
-                    "  {} {name}  {}",
-                    "!".yellow().bold(),
-                    t(
-                        "正在运行，请先退出 Antigravity 后执行 agy-unlock restore",
-                        "Running — close Antigravity first, then run `agy-unlock restore`"
-                    )
-                    .yellow()
-                );
+                let restart = if out.restart_required {
+                    t("（手动重启后生效）", " (restart to activate)").yellow().to_string()
+                } else {
+                    String::new()
+                };
+                println!("  {} {name}  {}{restart}", "✓".green().bold(), msg.green());
             }
             Err(e) => println!("  {} {name}  {}", "·".dimmed(), e.to_string().dimmed()),
         }

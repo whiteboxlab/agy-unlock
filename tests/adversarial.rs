@@ -1105,9 +1105,10 @@ fn toast_policy_deduplicates_on_change_and_migrates_legacy_state_json() {
     assert_ne!(n1, n3);
 
     use agy_unlock::cdp::{parse_cdp_action, CdpAction};
-    assert_eq!(parse_cdp_action(Some("relaunch")), Some(CdpAction::Relaunch));
+    assert_eq!(parse_cdp_action(Some("patch_now")), Some(CdpAction::PatchNow));
     assert_eq!(parse_cdp_action(Some("dismiss")), Some(CdpAction::DismissUpdate));
     assert_eq!(parse_cdp_action(Some("hide_badge")), Some(CdpAction::HideFooterBadge));
+    assert_eq!(parse_cdp_action(Some("relaunch")), None);
     assert_eq!(parse_cdp_action(Some("unknown")), None);
     assert_eq!(parse_cdp_action(None), None);
 }
@@ -1148,83 +1149,114 @@ fn sidecar_ls_address_parser_handles_urls_and_rejects_non_loopback() {
 }
 
 #[test]
-fn relaunch_win_arg_quoting_and_error_state_roundtrip() {
-    use agy_unlock::relaunch::{join_win_args, quote_win_arg};
+fn hot_swap_running_executable_tracks_restart_and_cleans_up_after_exit() {
+    with_isolated_home(|home| {
+        let bin_dir = home.join("bin");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let exe_name = if cfg!(windows) { "live-target.exe" } else { "live-target" };
+        let live_exe = bin_dir.join(exe_name);
+        fs::copy(env!("CARGO_BIN_EXE_agy-unlock"), &live_exe).unwrap();
 
-    assert_eq!(quote_win_arg(""), "\"\"");
-    assert_eq!(quote_win_arg("--worker"), "--worker");
-    assert_eq!(
-        quote_win_arg(r"C:\Program Files\Antigravity\Antigravity.exe"),
-        "\"C:\\Program Files\\Antigravity\\Antigravity.exe\""
-    );
-    assert_eq!(quote_win_arg(r#"a "b" c\"#), r#""a \"b\" c\\""#);
-    assert_eq!(
-        join_win_args(&[
-            "relaunch".into(),
-            "--worker".into(),
-            "--app-arg".into(),
-            "--user-data-dir=C:\\My Data".into(),
-        ]),
-        "relaunch --worker --app-arg \"--user-data-dir=C:\\My Data\""
-    );
+        // Spawn the copied binary as a live running process (preview sidecar on ephemeral port 0).
+        let mut child = std::process::Command::new(&live_exe)
+            .args(["sidecar", "--preview-port", "0"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        assert!(child.try_wait().unwrap().is_none(), "live target process must still be running");
 
-    // Backward-compatible state deserialization without `last_relaunch_error`, plus roundtrip.
-    let old = r#"{"schema_version":1,"guard_mode":"auto"}"#;
-    let mut parsed: journal::AppState = serde_json::from_str(old).unwrap();
-    assert!(parsed.last_relaunch_error.is_none());
-    parsed.last_relaunch_error = Some("simulated error".into());
-    let round: journal::AppState =
-        serde_json::from_str(&serde_json::to_string(&parsed).unwrap()).unwrap();
-    assert_eq!(round.last_relaunch_error.as_deref(), Some("simulated error"));
+        let before_sha = journal::sha256_file(&live_exe).unwrap();
+        assert!(
+            agy_unlock::process::probe_replaceable(&live_exe),
+            "running executable must report replaceable via hot-rename"
+        );
+
+        // Stage a distinct replacement binary (append a benign trailing marker byte).
+        let staged = bin_dir.join("staged.tmp");
+        let mut bytes = fs::read(&live_exe).unwrap();
+        bytes.push(0x00);
+        fs::write(&staged, &bytes).unwrap();
+        let after_sha = journal::sha256_file(&staged).unwrap();
+        assert_ne!(before_sha, after_sha);
+
+        let pids = vec![child.id()];
+        let hot_swapped = journal::replace_executable_hot(&staged, &live_exe).unwrap();
+        assert!(hot_swapped, "replacing a running binary must report hot_swapped=true");
+        assert!(child.try_wait().unwrap().is_none(), "hot-swap must NEVER kill the running process");
+        assert_eq!(journal::sha256_file(&live_exe).unwrap(), after_sha);
+
+        journal::record_restart_pending(&live_exe, &before_sha, &pids).unwrap();
+        assert!(
+            journal::check_restart_required(&live_exe, &after_sha),
+            "restart_required must be true while old image is running"
+        );
+        // If disk bytes return to the running SHA-256 (e.g. patch then restore in same session),
+        // restart_required accurately reports false.
+        assert!(!journal::check_restart_required(&live_exe, &before_sha));
+
+        // Stop the simulated app process -> next check clears restart_required and deletes `.agy-old`.
+        let _ = child.kill();
+        let _ = child.wait();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+
+        assert!(
+            !journal::check_restart_required(&live_exe, &after_sha),
+            "restart_required must clear once old process exits"
+        );
+        let leftovers: Vec<_> = fs::read_dir(&bin_dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".agy-old"))
+            .collect();
+        assert!(leftovers.is_empty(), "stale .agy-old files must be auto-cleaned after exit");
+    });
 }
 
-#[cfg(windows)]
 #[test]
-fn windows_explorer_conhost_launches_agy_unlock_detached_without_smartscreen() {
-    use agy_unlock::relaunch::exec_via_explorer_conhost;
+fn sidecar_http_handles_delayed_tcp_writes_without_white_screen() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
 
-    let tmp = make_temp_dir();
-    let spaced = tmp.path().join("agy com space dir");
-    fs::create_dir_all(&spaced).unwrap();
-    let out_toml = spaced.join("exported rules.toml");
-    let exe = spaced.join("agy-unlock.exe");
-    fs::copy(env!("CARGO_BIN_EXE_agy-unlock"), &exe).unwrap();
-    let args = vec![
-        "rules".to_string(),
-        "export-template".to_string(),
-        "-o".to_string(),
-        out_toml.to_string_lossy().into_owned(),
-    ];
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_agy-unlock"))
+        .args(["sidecar", "--preview-port", "0"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
 
-    match exec_via_explorer_conhost(&exe, &args) {
-        Ok(()) => {
-            let mut text = String::new();
-            for _ in 0..40 {
-                if let Ok(s) = fs::read_to_string(&out_toml) {
-                    if s.contains("checkpoint_clamp") {
-                        text = s;
-                        break;
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            assert!(
-                text.contains("checkpoint_clamp"),
-                "explorer COM -> conhost --headless launched agy-unlock but output file was not written: {}",
-                out_toml.display()
-            );
-        }
-        Err(e) => {
-            // Headless CI runners or Low-Integrity workspace sandboxes (os error 1114 on ole32.dll)
-            // cannot initialize desktop COM; gracefully skip only for those documented env limits.
-            if std::env::var_os("CI").is_some()
-                || e.contains("LoadLibraryW(ole32.dll)")
-                || e.contains("FindWindowSW")
-            {
-                eprintln!("skipping interactive explorer COM assertion in restricted env: {e}");
-            } else {
-                panic!("exec_via_explorer_conhost failed unexpectedly: {e}");
-            }
-        }
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let addr = line
+        .trim()
+        .rsplit_once("127.0.0.1:")
+        .map(|(_, p)| format!("127.0.0.1:{p}"))
+        .expect("sidecar must print listening 127.0.0.1:<port> immediately");
+
+    // Simulate Chromium/HttpClient opening sockets slightly before sending HTTP headers
+    // (previously tripped Winsock inherited non-blocking WSAEWOULDBLOCK -> empty white screen).
+    for i in 0..16 {
+        let mut s = TcpStream::connect(&addr).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+        s.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        s.flush().unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(
+            resp.starts_with("HTTP/1.1 200 OK") && resp.contains("agy-unlock"),
+            "delayed request #{i} failed (got {} bytes): {:?}",
+            resp.len(),
+            &resp[..resp.len().min(80)]
+        );
     }
+
+    let _ = child.kill();
+    let _ = child.wait();
 }

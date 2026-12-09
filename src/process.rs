@@ -39,6 +39,78 @@ pub fn probe_writable(path: &Path) -> bool {
     }
 }
 
+/// Non-destructive check verifying whether `path` can currently be replaced on disk —
+/// either by direct write OR via same-directory hot-rename (moving a running Windows `.exe`
+/// aside to `.agy-old` while its `SEC_IMAGE` mapping remains untouched, or POSIX `rename()`).
+pub fn probe_replaceable(path: &Path) -> bool {
+    if probe_writable(path) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const DELETE_ACCESS: u32 = 0x0001_0000;
+        const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+        let can_rename = std::fs::OpenOptions::new()
+            .access_mode(DELETE_ACCESS)
+            .share_mode(SHARE_ALL)
+            .open(path)
+            .is_ok();
+        if !can_rename {
+            return false;
+        }
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let probe = parent.join(format!(".agy-unlock-probe-{}.tmp", std::process::id()));
+        match std::fs::File::create(&probe) {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&probe);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Fast liveness check for a recorded PID.
+pub fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        const STILL_ACTIVE: u32 = 259;
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return false;
+            }
+            let mut code: u32 = 0;
+            let ok = GetExitCodeProcess(h, &mut code);
+            CloseHandle(h);
+            ok != 0 && code == STILL_ACTIVE
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+}
+
 /// Identify running processes currently locking or backed by `path`.
 /// Uses the Windows Restart Manager API (`RmGetList`) with ToolHelp ancestor detection.
 pub fn find_locking_processes(path: &Path) -> Vec<BlockingProcess> {

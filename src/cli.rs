@@ -234,58 +234,7 @@ pub enum Commands {
         force: bool,
     },
 
-    /// Close Antigravity, apply patch, and reopen it automatically (~3s)
-    Relaunch {
-        /// Optional preset override (defaults to your saved profile)
-        #[arg(long, value_enum)]
-        preset: Option<PresetArg>,
-
-        /// External TOML rule override pack
-        #[arg(long)]
-        rules: Option<PathBuf>,
-
-        /// Allow partial patching if a rule drifted
-        #[arg(long)]
-        allow_partial: bool,
-
-        /// Also save full `.bak` copies
-        #[arg(long)]
-        full_backup: bool,
-
-        /// Delay before stopping Antigravity (ms)
-        #[arg(long, default_value_t = 0)]
-        wait_ms: u64,
-
-        /// Pass `--remote-debugging-port=0 --remote-debugging-address=127.0.0.1` on reopen
-        #[arg(long)]
-        cdp: bool,
-
-        /// Extra argument forwarded when reopening Antigravity (repeatable)
-        #[arg(long = "app-arg")]
-        app_args: Vec<String>,
-
-        /// Force re-applying even when journal matches
-        #[arg(long)]
-        force: bool,
-
-        /// Restore original vendor-signed binaries instead of applying patches
-        #[arg(long)]
-        restore: bool,
-
-        /// Patch and close without reopening Antigravity
-        #[arg(long)]
-        no_start: bool,
-
-        /// Suppress routine output
-        #[arg(long)]
-        quiet: bool,
-
-        /// Internal detached worker flag
-        #[arg(long, hide = true)]
-        worker: bool,
-    },
-
-    /// Restore original vendor-signed binary (bit-exact)
+    /// Restore original vendor-signed binary (bit-exact; works while running via hot-swap)
     Restore {
         #[command(flatten)]
         target: TargetArgs,
@@ -423,11 +372,11 @@ impl From<ToastArg> for ToastPolicy {
 pub enum PluginAction {
     /// Install native in-app side panel plugin (zero OS popups; survives updates)
     Install {
-        /// Automatically restart and re-patch once per new build (default)
+        /// Automatically hot-patch on disk when an update arrives (default)
         #[arg(long, conflicts_with = "prompt")]
         auto: bool,
 
-        /// Only show an in-app update reminder instead of automatically restarting
+        /// Only show an in-app update reminder; hot-patch when clicked
         #[arg(long, conflicts_with = "auto")]
         prompt: bool,
 
