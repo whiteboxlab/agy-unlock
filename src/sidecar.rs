@@ -12,7 +12,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const PANEL_HTML: &str = include_str!("../assets/panel.html");
@@ -89,6 +89,7 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
     }));
     let stop = Arc::new(AtomicBool::new(false));
     let patching = Arc::new(AtomicBool::new(false));
+    let cdp_wake = Arc::new((Mutex::new(0u64), Condvar::new()));
 
     // Bind strictly to loopback 127.0.0.1 FIRST (before scanning 250 MB binaries) so the host
     // webview connects immediately and never times out to a blank white screen.
@@ -106,6 +107,7 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
             .and_then(|s| parse_ls_socket_addr(&s))
         {
             let stop_w = Arc::clone(&stop);
+            let wake_w = Arc::clone(&cdp_wake);
             std::thread::spawn(move || {
                 let mut ever_connected = false;
                 let mut misses = 0u32;
@@ -120,6 +122,7 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
                         if misses >= 3 {
                             cdp::cleanup_overlay();
                             stop_w.store(true, Ordering::Relaxed);
+                            notify_cdp(&wake_w);
                             break;
                         }
                     }
@@ -128,19 +131,29 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
         }
 
         // Background startup pass + CDP overlay loop (hot-patches updated binaries on disk silently
-        // in Auto mode without ever killing or closing Antigravity).
+        // in Auto mode without ever killing or closing Antigravity; wakes in <50ms on settings/toast).
         let stop_c = Arc::clone(&stop);
         let shared_c = Arc::clone(&shared);
         let patching_c = Arc::clone(&patching);
+        let wake_c = Arc::clone(&cdp_wake);
         std::thread::spawn(move || {
-            let _ = startup_pass(&shared_c, &patching_c);
-            std::thread::sleep(Duration::from_millis(900));
+            let _ = startup_pass(&shared_c, &patching_c, &wake_c);
+            std::thread::sleep(Duration::from_millis(600));
             let mut tick = 0u64;
+            let mut seen_seq = 0u64;
             while !stop_c.load(Ordering::Relaxed) {
                 let force_rescan = tick % 15 == 0;
-                cdp_tick(&shared_c, &patching_c, force_rescan);
+                cdp_tick(&shared_c, &patching_c, &wake_c, force_rescan);
                 tick = tick.wrapping_add(1);
-                std::thread::sleep(Duration::from_millis(2000));
+                let (lock, cvar) = &*wake_c;
+                if let Ok(guard) = lock.lock() {
+                    let (g, _) = cvar
+                        .wait_timeout_while(guard, Duration::from_millis(2000), |s| *s == seen_seq)
+                        .unwrap_or_else(|e| e.into_inner());
+                    seen_seq = *g;
+                } else {
+                    std::thread::sleep(Duration::from_millis(2000));
+                }
             }
         });
     }
@@ -152,8 +165,9 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
                 let pre = Arc::clone(&preload_js);
                 let sh = Arc::clone(&shared);
                 let pat = Arc::clone(&patching);
+                let wk = Arc::clone(&cdp_wake);
                 std::thread::spawn(move || {
-                    let _ = handle_conn(stream, tok.as_deref(), &pre, &sh, &pat, is_preview);
+                    let _ = handle_conn(stream, tok.as_deref(), &pre, &sh, &pat, &wk, is_preview);
                 });
             }
             Err(ref e) if e.kind() == ErrorKind::WouldBlock => {
@@ -167,7 +181,19 @@ pub fn run_sidecar(preview_port: Option<u16>) -> Result<()> {
     Ok(())
 }
 
-fn startup_pass(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>) -> Result<()> {
+fn notify_cdp(wake: &Arc<(Mutex<u64>, Condvar)>) {
+    let (lock, cvar) = &**wake;
+    if let Ok(mut seq) = lock.lock() {
+        *seq = seq.wrapping_add(1);
+        cvar.notify_all();
+    }
+}
+
+fn startup_pass(
+    shared: &Arc<Mutex<SharedState>>,
+    patching: &Arc<AtomicBool>,
+    cdp_wake: &Arc<(Mutex<u64>, Condvar)>,
+) -> Result<()> {
     let state = journal::load_state()?;
     let profile = state.saved_profile.clone().unwrap_or_default();
     let rules_path = state.rules_override_path.clone().map(PathBuf::from);
@@ -210,7 +236,7 @@ fn startup_pass(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>) ->
         if let Some(ide) = ide_status {
             let needs = ide.state == PatchState::UpdatedNeedsRepatch || ide.patch_upgrade_available;
             if needs {
-                hot_patch_desktop_now(shared, patching, &profile, ide.patch_upgrade_available);
+                hot_patch_desktop_now(shared, patching, cdp_wake, &profile, ide.patch_upgrade_available);
             }
         }
     }
@@ -220,6 +246,7 @@ fn startup_pass(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>) ->
 fn hot_patch_desktop_now(
     shared: &Arc<Mutex<SharedState>>,
     patching: &Arc<AtomicBool>,
+    cdp_wake: &Arc<(Mutex<u64>, Condvar)>,
     profile: &PatchProfile,
     force: bool,
 ) {
@@ -274,6 +301,7 @@ fn hot_patch_desktop_now(
                             body,
                         });
                     }
+                    notify_cdp(cdp_wake);
                 }
             }
         }
@@ -281,7 +309,12 @@ fn hot_patch_desktop_now(
     patching.store(false, Ordering::SeqCst);
 }
 
-fn cdp_tick(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>, force_rescan: bool) {
+fn cdp_tick(
+    shared: &Arc<Mutex<SharedState>>,
+    patching: &Arc<AtomicBool>,
+    cdp_wake: &Arc<(Mutex<u64>, Condvar)>,
+    force_rescan: bool,
+) {
     if cdp::read_active_port().is_none() {
         if let Ok(mut g) = shared.lock() {
             g.cdp_connected = false;
@@ -422,10 +455,11 @@ fn cdp_tick(shared: &Arc<Mutex<SharedState>>, patching: &Arc<AtomicBool>, force_
     if action == Some(CdpAction::PatchNow) {
         let sh = Arc::clone(shared);
         let pat = Arc::clone(patching);
+        let wk = Arc::clone(cdp_wake);
         let prof = state.saved_profile.clone().unwrap_or_default();
         let force = status_str == "upgrade";
         std::thread::spawn(move || {
-            hot_patch_desktop_now(&sh, &pat, &prof, force);
+            hot_patch_desktop_now(&sh, &pat, &wk, &prof, force);
         });
     }
 }
@@ -540,6 +574,7 @@ fn handle_conn(
     preload_js: &str,
     shared: &Arc<Mutex<SharedState>>,
     patching: &Arc<AtomicBool>,
+    cdp_wake: &Arc<(Mutex<u64>, Condvar)>,
     is_preview: bool,
 ) -> std::io::Result<()> {
     // CRITICAL on Windows: sockets accepted from a non-blocking `TcpListener` inherit
@@ -668,6 +703,7 @@ fn handle_conn(
             }
             let req: PatchReq = serde_json::from_slice(&body).unwrap_or_default();
             let mut st = journal::load_state().unwrap_or_default();
+            let flipped_auto_on = req.guard_mode == Some(GuardMode::Auto) && st.guard_mode != GuardMode::Auto;
             if let Some(m) = req.guard_mode {
                 st.guard_mode = m;
             }
@@ -685,7 +721,24 @@ fn handle_conn(
                 }
             }
             match journal::save_state(&st) {
-                Ok(_) => write_json(&mut stream, 200, &serde_json::json!({ "ok": true })),
+                Ok(_) => {
+                    notify_cdp(cdp_wake);
+                    if flipped_auto_on && !is_preview {
+                        let sh = Arc::clone(shared);
+                        let pat = Arc::clone(patching);
+                        let wk = Arc::clone(cdp_wake);
+                        let prof = st.saved_profile.clone().unwrap_or_default();
+                        std::thread::spawn(move || {
+                            let targets = get_or_refresh_targets(&sh, false);
+                            if let Some(ide) = targets.iter().find(|t| t.kind == "ide") {
+                                if ide.state == PatchState::UpdatedNeedsRepatch || ide.patch_upgrade_available {
+                                    hot_patch_desktop_now(&sh, &pat, &wk, &prof, ide.patch_upgrade_available);
+                                }
+                            }
+                        });
+                    }
+                    write_json(&mut stream, 200, &serde_json::json!({ "ok": true }))
+                }
                 Err(e) => write_json(&mut stream, 500, &serde_json::json!({ "error": e.to_string() })),
             }
         }
@@ -713,6 +766,7 @@ fn handle_conn(
             }
             let res = apply_all_hot(shared, &prof);
             patching.store(false, Ordering::SeqCst);
+            notify_cdp(cdp_wake);
             match res {
                 Ok((patched, restart_required)) => write_json(
                     &mut stream,
@@ -788,6 +842,7 @@ fn handle_conn(
             }
             let res = restore_all_hot(shared);
             patching.store(false, Ordering::SeqCst);
+            notify_cdp(cdp_wake);
             match res {
                 Ok((restored, restart_required)) => write_json(
                     &mut stream,
@@ -795,6 +850,7 @@ fn handle_conn(
                     &serde_json::json!({
                         "ok": true,
                         "restored_count": restored,
+                        "already_stock": restored == 0,
                         "restart_required": restart_required,
                     }),
                 ),
@@ -858,6 +914,7 @@ fn handle_conn(
                         body: i18n::fmt_profile_brief(&prof),
                     });
                 }
+                notify_cdp(cdp_wake);
             }
             write_json(&mut stream, 200, &serde_json::json!({ "ok": true, "cdp_connected": cdp_on }))
         }

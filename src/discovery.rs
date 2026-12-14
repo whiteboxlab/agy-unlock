@@ -81,6 +81,12 @@ pub fn resolve_targets(
 /// Discover installed Antigravity Desktop (`language_server*`) and `agy` CLI executables across
 /// Windows, macOS, and Linux without any machine-specific hardcoded paths.
 pub fn discover_all() -> Vec<DiscoveredTarget> {
+    if std::env::var_os("AGY_UNLOCK_NO_DISCOVER")
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
+    {
+        return Vec::new();
+    }
     let mut candidates: Vec<(String, TargetKind, PathBuf)> = Vec::new();
 
     #[cfg(windows)]

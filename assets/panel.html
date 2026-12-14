@@ -8,12 +8,13 @@
 <style>
   :root {
     --surface: var(--background, #0c0c0e);
-    --elev: rgba(255, 255, 255, 0.04);
-    --elev-hover: rgba(255, 255, 255, 0.075);
-    --elev-active: rgba(255, 255, 255, 0.11);
+    --elev: rgba(255, 255, 255, 0.032);
+    --elev-2: rgba(255, 255, 255, 0.055);
+    --elev-hover: rgba(255, 255, 255, 0.08);
+    --elev-active: rgba(255, 255, 255, 0.12);
     --ink: var(--foreground, #f4f4f5);
     --ink-2: #a9a9b3;
-    --ink-3: #8e8e98;
+    --ink-3: #8c8c98;
     --line: rgba(255, 255, 255, 0.075);
     --line-strong: rgba(255, 255, 255, 0.14);
     --dot-ok: #34d399;
@@ -21,26 +22,26 @@
     --dot-stock: #71717a;
     --warn-ink: #fbbf24;
     --danger-ink: #f87171;
-    --bar-active: #e4e4e7;
-    --bar-stock: #4b4b55;
-    --bar-track: rgba(255, 255, 255, 0.07);
+    --danger-line: rgba(248, 113, 113, 0.45);
     --cta-bg: #f4f4f5;
     --cta-fg: #09090b;
     --cta-warn-bg: #f59e0b;
     --cta-warn-fg: #1c1300;
-    --sw-off: rgba(255, 255, 255, 0.11);
+    --sw-off: rgba(255, 255, 255, 0.12);
+    --sw-off-bd: rgba(255, 255, 255, 0.08);
     --sw-on: #e4e4e7;
-    --sw-thumb-off: #a1a1aa;
+    --sw-thumb-off: #71717a;
     --sw-thumb-on: #09090b;
     --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
-    --toast-bg: #18181b;
+    --toast-bg: rgba(24, 24, 27, 0.96);
     --sans: 'Inter', 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
     --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
   }
 
   :root[data-theme="light"] {
     --surface: var(--background, #ffffff);
-    --elev: rgba(15, 23, 42, 0.04);
+    --elev: rgba(15, 23, 42, 0.028);
+    --elev-2: rgba(15, 23, 42, 0.05);
     --elev-hover: rgba(15, 23, 42, 0.075);
     --elev-active: #ffffff;
     --ink: var(--foreground, #111827);
@@ -53,19 +54,18 @@
     --dot-stock: #9ca3af;
     --warn-ink: #b45309;
     --danger-ink: #b91c1c;
-    --bar-active: #18181b;
-    --bar-stock: #9ca3af;
-    --bar-track: rgba(15, 23, 42, 0.08);
+    --danger-line: rgba(185, 28, 28, 0.45);
     --cta-bg: #111827;
     --cta-fg: #ffffff;
     --cta-warn-bg: #d97706;
     --cta-warn-fg: #ffffff;
-    --sw-off: rgba(15, 23, 42, 0.15);
+    --sw-off: rgba(15, 23, 42, 0.14);
+    --sw-off-bd: rgba(15, 23, 42, 0.08);
     --sw-on: #18181b;
     --sw-thumb-off: #ffffff;
     --sw-thumb-on: #ffffff;
     --seg-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-    --toast-bg: #ffffff;
+    --toast-bg: rgba(255, 255, 255, 0.97);
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -86,28 +86,29 @@
     width: 100%;
     max-width: 560px;
     margin: 0 auto;
-    padding: 18px 22px 22px;
+    padding: 16px 20px 18px;
     display: flex;
     flex-direction: column;
   }
 
-  /* Minimal header */
+  /* Header */
   .head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 22px;
+    padding-bottom: 15px;
   }
   .brand {
     display: inline-flex;
     align-items: center;
     gap: 8px;
   }
-  .brand svg {
-    width: 16px;
-    height: 16px;
+  .brand img {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
     flex: none;
-    color: var(--ink);
+    display: block;
   }
   .brand-name {
     font-size: 13px;
@@ -125,8 +126,8 @@
     border: none;
     background: transparent;
     color: var(--ink-3);
-    height: 28px;
-    min-width: 28px;
+    height: 26px;
+    min-width: 26px;
     padding: 0 8px;
     border-radius: 6px;
     font: 500 12px/1 var(--sans);
@@ -135,30 +136,31 @@
     align-items: center;
     justify-content: center;
     white-space: nowrap;
-    transition: background .14s ease, color .14s ease;
+    transition: background .14s ease, color .14s ease, opacity .14s ease;
   }
-  .ghost-btn:hover { background: var(--elev-hover); color: var(--ink); }
-  .ghost-btn.danger:hover { color: var(--danger-ink); }
+  .ghost-btn:hover:not(:disabled) { background: var(--elev-hover); color: var(--ink); }
+  .ghost-btn.danger:hover:not(:disabled) { color: var(--danger-ink); }
+  .ghost-btn:disabled { opacity: 0.36; cursor: default; }
 
-  /* Hairline-separated bands */
+  /* Hairline-separated sections */
   .band {
-    padding: 18px 0;
+    padding: 13px 0;
     border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 13px;
+    gap: 10px;
   }
   .band.hero {
     border-top: none;
     padding-top: 0;
-    padding-bottom: 22px;
-    gap: 18px;
+    padding-bottom: 15px;
+    gap: 12px;
   }
-
   .band-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
   }
   .band-title {
     font-size: 11.5px;
@@ -175,17 +177,13 @@
     padding: 3px 6px;
     margin-right: -6px;
     border-radius: 5px;
+    white-space: nowrap;
     transition: color .14s ease, background .14s ease;
   }
-  .text-link:hover { color: var(--ink); background: var(--elev-hover); }
+  .text-link:hover:not(:disabled) { color: var(--ink); background: var(--elev-hover); }
+  .text-link:disabled { opacity: 0.4; cursor: default; }
 
-  /* Hero */
-  .band.hero {
-    border-top: none;
-    padding-top: 0;
-    padding-bottom: 20px;
-    gap: 16px;
-  }
+  /* Status dot & hero metrics */
   .status-inline {
     display: inline-flex;
     align-items: center;
@@ -206,7 +204,6 @@
   .dot.warn { background: var(--dot-warn); }
   .dot.stock { background: var(--dot-stock); }
 
-  /* Pure 3-column typographic stats (zero progress bars, aligns with preset bar) */
   .stats {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -227,24 +224,30 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .stat-val.warn { color: var(--warn-ink); }
   .stat-lbl {
     font-size: 11.5px;
     color: var(--ink-3);
   }
 
-  /* Contextual CTA — only visible when switching preset / stock / update ready */
+  .restart-hint {
+    font-size: 12px;
+    color: var(--warn-ink);
+    line-height: 1.4;
+  }
+
+  /* Primary CTA */
+  .cta-row { display: flex; align-items: center; gap: 8px; }
   .btn-cta {
     appearance: none;
     border: none;
     border-radius: 8px;
-    height: 36px;
+    height: 34px;
     padding: 0 14px;
     width: 100%;
     cursor: pointer;
     background: var(--cta-bg);
     color: var(--cta-fg);
-    font: 600 13px/1 var(--sans);
+    font: 600 12.5px/1 var(--sans);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -253,34 +256,10 @@
   }
   .btn-cta.warn { background: var(--cta-warn-bg); color: var(--cta-warn-fg); }
   .btn-cta:hover:not(:disabled) { opacity: 0.88; }
-  .btn-cta:disabled { opacity: 0.5; cursor: default; }
-  .cta-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .restart-hint {
-    font-size: 12px;
-    color: var(--warn-ink);
-    line-height: 1.4;
-  }
-  .btn-sub {
-    appearance: none;
-    border: 1px solid var(--line-strong);
-    background: var(--elev);
-    color: var(--ink);
-    border-radius: 7px;
-    height: 30px;
-    padding: 0 11px;
-    cursor: pointer;
-    font: 500 12px/1 var(--sans);
-    width: 100%;
-    transition: background .14s ease;
-  }
-  .btn-sub:hover { background: var(--elev-hover); }
+  .btn-cta:disabled { opacity: 0.46; cursor: default; }
   .hidden { display: none !important; }
 
-  /* Single-line flat segmented preset bar */
+  /* Segmented preset bar */
   .seg {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -296,9 +275,9 @@
     background: transparent;
     color: var(--ink-2);
     border-radius: 6px;
-    height: 34px;
+    height: 32px;
     cursor: pointer;
-    font: 600 13px/1 var(--sans);
+    font: 600 12.5px/1 var(--sans);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
     transition: background .14s ease, color .14s ease, border-color .14s ease;
@@ -311,58 +290,88 @@
     box-shadow: var(--seg-shadow);
   }
 
-  /* Collapsible custom inputs */
+  /* Custom inputs with inline unit suffix & no ugly native spin arrows */
   .custom-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
-  .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-  .field label {
-    font-size: 11px;
-    color: var(--ink-3);
-    white-space: nowrap;
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field label { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+  .unit-in {
+    position: relative;
+    display: flex;
+    align-items: center;
   }
-  .field input {
+  .unit-in input {
     width: 100%;
-    height: 32px;
-    padding: 0 9px;
+    height: 30px;
+    padding: 0 28px 0 8px;
     border-radius: 7px;
     border: 1px solid var(--line-strong);
     background: var(--elev);
     color: var(--ink);
-    font: 500 12px/1 var(--mono);
+    font: 500 11.5px/1 var(--mono);
     font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield;
   }
-  .field input:focus { outline: none; border-color: var(--ink-2); }
+  .unit-in input::-webkit-outer-spin-button,
+  .unit-in input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .unit-in input:focus { outline: none; border-color: var(--ink-2); }
+  .unit-in input.invalid { border-color: var(--danger-line); color: var(--danger-ink); }
+  .unit-tag {
+    position: absolute;
+    right: 7px;
+    font: 500 10px/1 var(--mono);
+    color: var(--ink-3);
+    pointer-events: none;
+  }
+  .field-err {
+    font-size: 11px;
+    color: var(--danger-ink);
+    line-height: 1.35;
+  }
 
-  /* Single-line rows (targets & toggles) */
-  .row-list {
+  /* Clean borderless architectural rows with subtle hover highlight (Linear / Raycast style) */
+  .group {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 2px;
   }
-  .s-row {
+  .group.muted .g-row { opacity: 0.42; pointer-events: none; }
+  .g-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    min-height: 22px;
+    gap: 10px;
+    min-height: 34px;
+    margin: 0 -8px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    transition: background .14s ease, opacity .15s ease;
   }
-  .s-label {
-    font-size: 13px;
+  .g-row.interactive { cursor: pointer; }
+  .g-row.interactive:hover { background: var(--elev-2); }
+  .g-label {
+    font-size: 12.5px;
     font-weight: 450;
     color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
   }
-  .s-right {
+  .g-right {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     flex: none;
   }
+
+  /* Target status rows */
   .t-state {
     display: inline-flex;
     align-items: center;
@@ -376,51 +385,82 @@
   .mini-action {
     appearance: none;
     border: 1px solid var(--line-strong);
-    background: var(--elev);
+    background: var(--elev-2);
     color: var(--ink);
-    height: 24px;
+    height: 23px;
     padding: 0 9px;
     border-radius: 6px;
     font: 500 11.5px/1 var(--sans);
     cursor: pointer;
     white-space: nowrap;
+    transition: background .14s ease, opacity .14s ease;
+  }
+  .mini-action:hover:not(:disabled) { background: var(--elev-hover); }
+  .mini-action:disabled { opacity: 0.42; cursor: default; }
+
+  /* Inline CDP status indicator / quick enable inside overlay section head */
+  .cdp-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+  .cdp-btn {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: var(--elev-2);
+    color: var(--ink);
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font: 500 11px/1 var(--sans);
+    cursor: pointer;
+    white-space: nowrap;
     transition: background .14s ease;
   }
-  .mini-action:hover { background: var(--elev-hover); }
+  .cdp-btn:hover:not(:disabled) { background: var(--elev-hover); }
+  .cdp-btn:disabled { opacity: 0.45; cursor: default; }
 
-  /* Monochrome pill switch */
+  /* Refined compact 28x16 monochrome switch */
   .switch {
     position: relative;
-    width: 34px;
-    height: 19px;
+    width: 28px;
+    height: 16px;
     border-radius: 999px;
     flex: none;
     appearance: none;
-    border: none;
+    border: 1px solid var(--sw-off-bd);
     background: var(--sw-off);
     cursor: pointer;
-    transition: background .16s ease;
+    transition: background .16s ease, border-color .16s ease, opacity .14s ease;
   }
   .switch::after {
     content: '';
     position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 15px;
-    height: 15px;
+    top: 1px;
+    left: 1px;
+    width: 12px;
+    height: 12px;
     border-radius: 999px;
     background: var(--sw-thumb-off);
     transition: transform .16s cubic-bezier(.22, 1, .36, 1), background .16s ease;
   }
-  .switch[aria-checked="true"] { background: var(--sw-on); }
+  .switch[aria-checked="true"] {
+    background: var(--sw-on);
+    border-color: transparent;
+  }
   .switch[aria-checked="true"]::after {
-    transform: translateX(15px);
+    transform: translateX(12px);
     background: var(--sw-thumb-on);
   }
+  .switch:disabled { cursor: default; opacity: 0.45; }
 
   .mini-seg {
     display: inline-flex;
-    background: var(--elev);
+    background: var(--elev-2);
     border: 1px solid var(--line);
     border-radius: 7px;
     padding: 2px;
@@ -432,84 +472,112 @@
     border: none;
     background: transparent;
     color: var(--ink-3);
-    font: 500 11.5px/1 var(--sans);
-    padding: 5px 9px;
+    font: 500 11px/1 var(--sans);
+    padding: 4px 8px;
     border-radius: 5px;
     cursor: pointer;
     white-space: nowrap;
     transition: background .12s ease, color .12s ease;
   }
-  .mini-seg button:hover { color: var(--ink); }
+  .mini-seg button:hover:not(:disabled) { color: var(--ink); }
   .mini-seg button.active {
     background: var(--elev-active);
     color: var(--ink);
     box-shadow: var(--seg-shadow);
   }
+  .mini-seg button:disabled { cursor: default; }
 
-  .cdp-cmd {
-    font-family: var(--mono);
-    font-size: 11.5px;
+  .preview-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
     color: var(--ink-3);
-    padding-top: 2px;
-  }
-  .cdp-cmd code {
-    color: var(--ink-2);
-    background: var(--elev);
-    border: 1px solid var(--line);
-    padding: 2px 6px;
+    height: 22px;
+    padding: 0 6px;
     border-radius: 5px;
+    font: 500 11px/1 var(--sans);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .12s ease, color .12s ease;
   }
+  .preview-btn:hover:not(:disabled) { background: var(--elev-hover); color: var(--ink); }
+  .preview-btn:disabled { opacity: 0.4; cursor: default; }
 
   /* Quiet footer */
   .foot {
     border-top: 1px solid var(--line);
-    padding-top: 14px;
+    padding-top: 12px;
+    margin-top: 2px;
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
   .foot .ghost-btn:first-child { margin-left: -8px; }
-  .foot .ghost-btn:last-child { margin-right: -8px; }
+  .ver-tag {
+    font: 500 11px/1 var(--mono);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
 
-  .toast-stack {
+  /* Single-slot top-floating toast (never stacks duplicates, never blocks footer buttons) */
+  .toast-slot {
     position: fixed;
-    left: 18px;
-    right: 18px;
-    bottom: 16px;
+    left: 16px;
+    right: 16px;
+    top: 12px;
     display: flex;
-    flex-direction: column;
-    gap: 6px;
+    justify-content: center;
     pointer-events: none;
     z-index: 99;
-    max-width: 520px;
-    margin: 0 auto;
   }
   .toast {
     pointer-events: auto;
-    padding: 8px 12px;
+    width: 100%;
+    max-width: 520px;
+    padding: 8px 10px 8px 12px;
     border-radius: 8px;
     font-size: 12px;
+    line-height: 1.4;
     background: var(--toast-bg);
     color: var(--ink);
     border: 1px solid var(--line-strong);
-    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.58);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
     opacity: 0;
-    transform: translateY(6px);
-    transition: opacity .18s ease, transform .18s ease;
+    transform: translateY(-6px);
+    transition: opacity .16s ease, transform .16s ease;
+    word-break: break-word;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
-  .toast.err { color: var(--danger-ink); }
+  .toast.err { color: var(--danger-ink); border-color: var(--danger-line); }
+  .toast-x {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ink-3);
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    cursor: pointer;
+    flex: none;
+    font-size: 14px;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+  }
+  .toast-x:hover { background: var(--elev-hover); color: var(--ink); }
 </style>
 </head>
 <body>
 <main class="wrap" id="app">
   <header class="head">
     <div class="brand">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M6.5 16.5L12 5.75L17.5 16.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M8.8 13.2H15.2" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
-        <path d="M6 19.75H18" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.75" stroke-linecap="round"/>
-      </svg>
+      <img src="/logo.svg" alt="" width="18" height="18">
       <span class="brand-name">agy-unlock</span>
     </div>
     <div class="head-actions">
@@ -563,65 +631,89 @@
     <div class="custom-grid hidden" id="customGrid">
       <div class="field">
         <label for="inCtx" data-i18n="m_ctx">上下文</label>
-        <input id="inCtx" type="number" min="64000" max="1000000" step="1000" value="734000">
+        <div class="unit-in">
+          <input id="inCtx" type="number" min="64000" max="1000000" step="1000" value="734000">
+          <span class="unit-tag">tok</span>
+        </div>
       </div>
       <div class="field">
         <label for="inRf" data-i18n="m_rf">单规则</label>
-        <input id="inRf" type="number" min="24000" max="16777216" step="4096" value="1048576">
+        <div class="unit-in">
+          <input id="inRf" type="number" min="24000" max="16777216" step="4096" value="1048576">
+          <span class="unit-tag">B</span>
+        </div>
       </div>
       <div class="field">
         <label for="inRb" data-i18n="m_rb">总预算</label>
-        <input id="inRb" type="number" min="20000" max="512000" step="1024" value="131072">
+        <div class="unit-in">
+          <input id="inRb" type="number" min="20000" max="512000" step="1024" value="131072">
+          <span class="unit-tag">tok</span>
+        </div>
       </div>
     </div>
+    <div class="field-err hidden" id="customErr"></div>
   </section>
 
   <section class="band">
     <div class="band-head">
       <span class="band-title" data-i18n="sec_targets">客户端</span>
     </div>
-    <div class="row-list" id="targetRows"></div>
+    <div class="group" id="targetRows"></div>
   </section>
 
   <section class="band">
     <div class="band-head">
-      <span class="band-title" data-i18n="sec_auto">设置</span>
+      <span class="band-title" data-i18n="sec_heal">自动续补</span>
     </div>
-    <div class="row-list">
-      <div class="s-row">
-        <span class="s-label" data-i18n="p_auto_t">桌面端自动续补</span>
-        <button class="switch" id="swAuto" type="button" role="switch" aria-checked="true" aria-label="Desktop auto-repatch"></button>
-      </div>
-
-      <div class="s-row">
-        <span class="s-label" data-i18n="p_toast_t">轻提示</span>
-        <div class="mini-seg" id="toastSeg">
-          <button type="button" data-toast="on-change" class="active" data-i18n="t_change">变更</button>
-          <button type="button" data-toast="always" data-i18n="t_always">每次</button>
-          <button type="button" data-toast="off" data-i18n="t_off">关</button>
+    <div class="group">
+      <div class="g-row interactive" id="rowAuto">
+        <span class="g-label" data-i18n="p_auto_t">桌面端更新自动热补丁</span>
+        <div class="g-right">
+          <button class="switch" id="swAuto" type="button" role="switch" aria-checked="true" aria-label="Desktop auto hot-patch"></button>
         </div>
       </div>
-
-      <div class="s-row">
-        <span class="s-label" data-i18n="p_badge_t">底栏状态</span>
-        <button class="switch" id="swBadge" type="button" role="switch" aria-checked="true" aria-label="Footer status"></button>
+      <div class="g-row interactive" id="rowShim">
+        <span class="g-label" data-i18n="p_shim_t">agy CLI 启动前自动续补</span>
+        <div class="g-right">
+          <button class="switch" id="swShim" type="button" role="switch" aria-checked="false" aria-label="CLI pre-launch auto-repatch"></button>
+        </div>
       </div>
+    </div>
+  </section>
 
-      <div class="s-row">
-        <span class="s-label" data-i18n="p_shim_t">CLI 自动续补</span>
-        <button class="switch" id="swShim" type="button" role="switch" aria-checked="false" aria-label="CLI auto-repatch"></button>
+  <section class="band">
+    <div class="band-head">
+      <span class="band-title" data-i18n="sec_overlay">窗口提示</span>
+      <span class="cdp-state" id="cdpStatusBadge"><span class="dot ok"></span><span data-i18n="cdp_ok">CDP 已连接</span></span>
+      <button class="cdp-btn hidden" id="cdpEnableBtn" type="button" data-i18n="enable_cdp">开启本机 CDP</button>
+    </div>
+    <div class="group" id="overlayGroup">
+      <div class="g-row">
+        <span class="g-label" data-i18n="p_toast_t">生效轻提示</span>
+        <div class="g-right">
+          <button class="preview-btn" id="btnTestToast" type="button" data-i18n="test_toast">试弹</button>
+          <div class="mini-seg" id="toastSeg">
+            <button type="button" data-toast="on-change" class="active" data-i18n="t_change">变更</button>
+            <button type="button" data-toast="always" data-i18n="t_always">每次</button>
+            <button type="button" data-toast="off" data-i18n="t_off">关</button>
+          </div>
+        </div>
       </div>
-
-      <button class="btn-sub hidden" id="cdpNote" type="button" data-i18n="enable_cdp">开启窗口提示</button>
+      <div class="g-row interactive" id="rowBadge">
+        <span class="g-label" data-i18n="p_badge_t">输入框底栏状态</span>
+        <div class="g-right">
+          <button class="switch" id="swBadge" type="button" role="switch" aria-checked="true" aria-label="Footer status text"></button>
+        </div>
+      </div>
     </div>
   </section>
 
   <footer class="foot">
-    <button class="ghost-btn danger" id="btnRestore" type="button" data-i18n="restore">还原原版</button>
-    <button class="ghost-btn" id="btnTestToast" type="button" data-i18n="test_toast">预览提示</button>
+    <button class="ghost-btn danger" id="btnRestore" type="button" data-i18n="restore">还原官方原版</button>
+    <span class="ver-tag" id="verTag">v0.4.3</span>
   </footer>
 </main>
-<div class="toast-stack" id="toastStack"></div>
+<div class="toast-slot" id="toastSlot"></div>
 
 <script>
 const PRESETS = {
@@ -630,29 +722,43 @@ const PRESETS = {
   max:      { context_limit: 820000, rule_file_bytes: 2097152, rules_budget: 196608 },
 };
 
+const BOUNDS = {
+  context_limit:   { min: 64000, max: 1000000, labelZh: '上下文需在 64K–1M 之间', labelEn: 'Context must be 64K–1M' },
+  rule_file_bytes: { min: 24000, max: 16777216, labelZh: '单规则需在 24 KB–16 MiB 之间', labelEn: 'Rule file must be 24 KB–16 MiB' },
+  rules_budget:    { min: 20000, max: 512000, labelZh: '总预算需在 20K–512K 之间', labelEn: 'Rules budget must be 20K–512K' },
+};
+
 const DICT = {
   zh: {
     m_ctx: '上下文', m_rf: '单规则', m_rb: '总预算',
     sec_preset: '档位', custom: '自定义', custom_close: '收起',
-    sec_targets: '客户端', sec_auto: '设置',
-    p_auto_t: '桌面端自动续补', p_toast_t: '轻提示', p_badge_t: '底栏状态', p_shim_t: 'CLI 自动续补',
+    sec_targets: '客户端', sec_heal: '自动续补', sec_overlay: '窗口提示',
+    p_auto_t: '桌面端更新自动热补丁', p_shim_t: 'agy CLI 启动前自动续补',
+    p_toast_t: '生效轻提示', p_badge_t: '输入框底栏状态',
+    cdp_ok: 'CDP 已连接', enable_cdp: '开启本机 CDP',
     t_change: '变更', t_always: '每次', t_off: '关',
-    restore: '还原原版', restore_arm: '确认还原', test_toast: '预览提示', enable_cdp: '开启窗口提示',
-    st_ok: '已生效', st_partial: '部分生效', st_restart: '已就绪 · 待重启', st_stock_restart: '原版 · 待重启', st_updated: '待续补', st_upgrade: '可升级', st_stock: '原版',
+    restore: '还原官方原版', restore_arm: '确认还原', test_toast: '试弹',
+    st_ok: '已生效', st_partial: '部分生效', st_restart: '已就绪 · 待重启', st_cli_restart: '已补好 · 新会话生效',
+    st_stock_restart: '原版 · 待重启', st_updated: '待续补', st_upgrade: '可升级', st_stock: '原版',
     hint_restart_patch: '补丁已写入，手动重启 Antigravity 即可生效',
     hint_restart_restore: '已还原官方原版，手动重启 Antigravity 生效',
     cta_repatch: '立即打补丁', cta_upgrade: '升级补丁', cta_apply_new: '应用档位', cta_unlock: '应用补丁',
     cta_busy: '正在写入…',
-    t_desktop: 'Desktop', t_cli: 'agy CLI',
+    t_desktop: 'Antigravity 桌面端', t_cli: 'agy CLI',
     cli_patch_btn: '补丁',
     msg_applied_restart: '补丁已写入，手动重启 Antigravity 即可生效',
     msg_applied_ok: '补丁已写入',
+    msg_cli_patched_restart: 'agy CLI 已补好，新开终端立即生效',
+    msg_cli_patched_ok: 'agy CLI 已补丁生效',
     msg_restored_restart: '已还原官方原版，手动重启 Antigravity 生效',
     msg_restored_ok: '已还原官方原版',
-    msg_cdp_enabling: '已开启本机 CDP，手动重启 Antigravity 生效',
-    msg_saved: '已保存',
-    msg_toast_sent: '已触发轻提示',
-    msg_toast_local: '需先开启本机 CDP 并重启 Antigravity',
+    msg_already_stock: '当前已是官方原版',
+    msg_cdp_enabling: '已为快捷方式开启本机 CDP，重启 Antigravity 生效',
+    msg_shim_on: 'CLI 自动续补已开启（重开终端生效）',
+    msg_shim_off: 'CLI 自动续补已关闭',
+    msg_saved: '设置已更新',
+    msg_toast_sent: '已触发右下角轻提示',
+    msg_toast_local: '请先点「开启本机 CDP」并重启 Antigravity',
     confirm_restore: '再点一次确认还原官方原版',
     tab_need: '待续补',
     tab_restart: '待重启',
@@ -660,25 +766,33 @@ const DICT = {
   en: {
     m_ctx: 'Context', m_rf: 'Rule file', m_rb: 'Rules budget',
     sec_preset: 'Preset', custom: 'Custom', custom_close: 'Hide',
-    sec_targets: 'Targets', sec_auto: 'Preferences',
-    p_auto_t: 'Desktop auto-repatch', p_toast_t: 'Toast', p_badge_t: 'Footer status', p_shim_t: 'CLI auto-repatch',
+    sec_targets: 'Targets', sec_heal: 'Auto-heal', sec_overlay: 'In-app overlays',
+    p_auto_t: 'Desktop auto hot-patch', p_shim_t: 'agy CLI pre-launch shim',
+    p_toast_t: 'Status toast', p_badge_t: 'Footer status text',
+    cdp_ok: 'CDP ready', enable_cdp: 'Enable CDP',
     t_change: 'Once', t_always: 'Always', t_off: 'Off',
-    restore: 'Restore', restore_arm: 'Confirm restore', test_toast: 'Preview toast', enable_cdp: 'Enable in-app hints',
-    st_ok: 'Active', st_partial: 'Partial', st_restart: 'Ready · Restart', st_stock_restart: 'Stock · Restart', st_updated: 'Repatch', st_upgrade: 'Update', st_stock: 'Stock',
+    restore: 'Restore original', restore_arm: 'Confirm restore', test_toast: 'Test',
+    st_ok: 'Active', st_partial: 'Partial', st_restart: 'Ready · Restart', st_cli_restart: 'Patched · New shells',
+    st_stock_restart: 'Stock · Restart', st_updated: 'Repatch', st_upgrade: 'Update', st_stock: 'Stock',
     hint_restart_patch: 'Patch written — restart Antigravity to activate',
     hint_restart_restore: 'Original restored — restart Antigravity to activate',
     cta_repatch: 'Patch now', cta_upgrade: 'Update patch', cta_apply_new: 'Apply preset', cta_unlock: 'Apply patch',
     cta_busy: 'Patching…',
-    t_desktop: 'Desktop', t_cli: 'agy CLI',
+    t_desktop: 'Antigravity Desktop', t_cli: 'agy CLI',
     cli_patch_btn: 'Patch',
     msg_applied_restart: 'Patch written — restart Antigravity to activate',
     msg_applied_ok: 'Patch applied',
+    msg_cli_patched_restart: 'agy CLI patched — active in new terminals',
+    msg_cli_patched_ok: 'agy CLI patched',
     msg_restored_restart: 'Original restored — restart Antigravity to activate',
     msg_restored_ok: 'Original restored',
+    msg_already_stock: 'Already original stock binary',
     msg_cdp_enabling: 'Loopback CDP enabled — restart Antigravity to activate',
-    msg_saved: 'Saved',
-    msg_toast_sent: 'Toast shown',
-    msg_toast_local: 'Enable loopback CDP and restart Antigravity first',
+    msg_shim_on: 'CLI auto-heal enabled (open a new terminal)',
+    msg_shim_off: 'CLI auto-heal disabled',
+    msg_saved: 'Updated',
+    msg_toast_sent: 'Preview toast triggered',
+    msg_toast_local: 'Click Enable CDP and restart Antigravity first',
     confirm_restore: 'Click again to restore original binary',
     tab_need: 'Repatch',
     tab_restart: 'Restart',
@@ -689,6 +803,8 @@ let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'e
 let serverData = null;
 let selected = { ...PRESETS.extended, preset: 'extended' };
 let restoreArmed = false;
+let toastTimer = null;
+let customValid = true;
 
 function tr(k) { return (DICT[lang] && DICT[lang][k]) || DICT.en[k] || k; }
 
@@ -718,13 +834,33 @@ function apiFetch(path, body = {}) {
 }
 
 function showLocalToast(msg, kind = 'ok') {
-  const stack = document.getElementById('toastStack');
+  const slot = document.getElementById('toastSlot');
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+  slot.innerHTML = '';
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.textContent = msg;
-  stack.appendChild(el);
+  const txt = document.createElement('span');
+  txt.textContent = msg;
+  el.appendChild(txt);
+  const close = () => {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    el.classList.remove('show');
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 180);
+  };
+  if (kind === 'err') {
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'toast-x';
+    x.setAttribute('aria-label', 'Close');
+    x.textContent = '×';
+    x.addEventListener('click', close);
+    el.appendChild(x);
+  }
+  slot.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 200); }, 3000);
+  if (kind !== 'err') {
+    toastTimer = setTimeout(close, 2200);
+  }
 }
 
 function syncThemeFromComputed() {
@@ -747,6 +883,23 @@ function syncThemeFromComputed() {
 window.addEventListener('message', (ev) => {
   if (ev.data && ev.data.type === 'theme-change') setTimeout(syncThemeFromComputed, 10);
 });
+
+function validateCustomInputs() {
+  const errs = [];
+  for (const [id, key] of [['inCtx','context_limit'],['inRf','rule_file_bytes'],['inRb','rules_budget']]) {
+    const el = document.getElementById(id);
+    const b = BOUNDS[key];
+    const v = parseInt(el.value, 10);
+    const ok = Number.isFinite(v) && v >= b.min && v <= b.max;
+    el.classList.toggle('invalid', !ok);
+    if (!ok) errs.push(lang === 'zh' ? b.labelZh : b.labelEn);
+  }
+  customValid = errs.length === 0;
+  const errEl = document.getElementById('customErr');
+  errEl.textContent = errs[0] || '';
+  errEl.classList.toggle('hidden', customValid);
+  return customValid;
+}
 
 function applyI18n() {
   document.getElementById('btnLang').textContent = lang === 'zh' ? 'EN' : '中文';
@@ -781,6 +934,7 @@ function render() {
 
   const targets = serverData.targets || [];
   const ide = targets.find(t => t.kind === 'ide') || targets[0];
+  document.getElementById('verTag').textContent = 'v' + (serverData.tool_version || '0.4.3');
 
   const stInline = document.getElementById('statusInline');
   const dot = document.getElementById('statusDot');
@@ -845,12 +999,12 @@ function render() {
   ctaRow.classList.toggle('hidden', !showCta);
   btn.className = 'btn-cta' + (cls === 'warn' && !isPreviewDiff ? ' warn' : '');
   btn.textContent = serverData.patching ? tr('cta_busy') : cta;
-  btn.disabled = Boolean(serverData.patching);
+  btn.disabled = Boolean(serverData.patching) || !customValid;
 
   if (isPreviewDiff) {
-    renderMeters(selected.context_limit, selected.rule_file_bytes, selected.rules_budget, 'ok');
+    renderMeters(selected.context_limit, selected.rule_file_bytes, selected.rules_budget);
   } else {
-    renderMeters(showCtx, showRf, showRb, cls);
+    renderMeters(showCtx, showRf, showRb);
   }
 
   if (window.sidecar && window.sidecar.ui && typeof window.sidecar.ui.setTabTitle === 'function') {
@@ -869,39 +1023,53 @@ function render() {
   box.innerHTML = '';
   for (const t of targets) {
     const row = document.createElement('div');
-    row.className = 's-row';
+    row.className = 'g-row';
     const isOk = t.state === 'patched' && !t.patch_upgrade_available && !t.restart_required;
     const isWarn = t.state === 'updated-needs-repatch' || t.patch_upgrade_available || t.state === 'patched-partial' || t.restart_required;
     const dCls = isWarn ? 'warn' : isOk ? 'ok' : 'stock';
     const cTxt = t.state === 'updated-needs-repatch' ? tr('st_updated')
       : t.patch_upgrade_available ? tr('st_upgrade')
-      : t.restart_required ? (t.state === 'stock' ? tr('st_stock_restart') : tr('st_restart'))
+      : t.restart_required
+        ? (t.state === 'stock' ? tr('st_stock_restart') : (t.kind === 'cli' ? tr('st_cli_restart') : tr('st_restart')))
       : t.state === 'patched' ? tr('st_ok')
       : t.state === 'patched-partial' ? tr('st_partial')
       : tr('st_stock');
     const title = t.kind === 'ide' ? tr('t_desktop') : t.kind === 'cli' ? tr('t_cli') : t.label;
 
-    row.innerHTML = `<span class="s-label"></span><span class="s-right"><span class="t-state ${isWarn ? 'warn' : ''}"><span class="dot ${dCls}"></span><span class="t-st-txt"></span></span></span>`;
-    row.querySelector('.s-label').textContent = title;
+    row.innerHTML = `<span class="g-label"></span><span class="g-right"><span class="t-state ${isWarn ? 'warn' : ''}"><span class="dot ${dCls}"></span><span class="t-st-txt"></span></span></span>`;
+    row.querySelector('.g-label').textContent = title;
     row.querySelector('.t-st-txt').textContent = cTxt;
-    if (t.kind === 'cli' && !isOk) {
+    if (t.kind === 'cli' && (t.state === 'updated-needs-repatch' || t.state === 'stock' || t.patch_upgrade_available)) {
       const quick = document.createElement('button');
       quick.type = 'button';
       quick.className = 'mini-action';
       quick.textContent = tr('cli_patch_btn');
-      quick.addEventListener('click', patchCliNow);
-      row.querySelector('.s-right').appendChild(quick);
+      quick.addEventListener('click', () => patchCliNow(quick));
+      row.querySelector('.g-right').appendChild(quick);
     }
     box.appendChild(row);
   }
 
+  // Preferences state + CDP coupling
+  const cdpOn = Boolean(serverData.cdp_connected);
   document.getElementById('swAuto').setAttribute('aria-checked', String(serverData.guard_mode === 'auto'));
-  document.getElementById('swBadge').setAttribute('aria-checked', String(Boolean(serverData.footer_badge)));
   document.getElementById('swShim').setAttribute('aria-checked', String(Boolean(serverData.shim_installed)));
+  const swBadge = document.getElementById('swBadge');
+  swBadge.setAttribute('aria-checked', String(Boolean(serverData.footer_badge)));
+  swBadge.disabled = !cdpOn;
+
+  document.getElementById('cdpStatusBadge').classList.toggle('hidden', !cdpOn);
+  document.getElementById('cdpEnableBtn').classList.toggle('hidden', cdpOn);
+  document.getElementById('overlayGroup').classList.toggle('muted', !cdpOn);
+  document.getElementById('btnTestToast').disabled = !cdpOn;
   document.querySelectorAll('#toastSeg button').forEach(b => {
     b.classList.toggle('active', b.dataset.toast === serverData.toast_policy);
+    b.disabled = !cdpOn;
   });
-  document.getElementById('cdpNote').classList.toggle('hidden', Boolean(serverData.cdp_connected));
+
+  // Disable restore when every target is already original stock
+  const anyPatched = targets.some(t => t.state === 'patched' || t.state === 'patched-partial');
+  document.getElementById('btnRestore').disabled = !anyPatched;
 }
 
 async function refresh(syncProfile = false, force = false) {
@@ -923,6 +1091,7 @@ async function refresh(syncProfile = false, force = false) {
       document.getElementById('inCtx').value = selected.context_limit;
       document.getElementById('inRf').value = selected.rule_file_bytes;
       document.getElementById('inRb').value = selected.rules_budget;
+      validateCustomInputs();
     }
     render();
   } catch (err) {
@@ -930,25 +1099,27 @@ async function refresh(syncProfile = false, force = false) {
   }
 }
 
-async function patchCliNow() {
+async function patchCliNow(btnEl) {
+  if (btnEl) btnEl.disabled = true;
   try {
     const res = await apiFetch('/api/apply-cli', selected);
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    showLocalToast('agy CLI: ' + (data.status || 'ok'), 'ok');
-    refresh(false);
+    showLocalToast(data.restart_required ? tr('msg_cli_patched_restart') : tr('msg_cli_patched_ok'), 'ok');
+    await refresh(false, true);
   } catch (err) {
+    if (btnEl) btnEl.disabled = false;
     showLocalToast(String(err.message || err), 'err');
   }
 }
 
-async function savePrefs(patch) {
+async function savePrefs(patch, silentMsg = null) {
   try {
     const res = await apiFetch('/api/settings', patch);
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    showLocalToast(tr('msg_saved'), 'ok');
-    refresh(false);
+    if (silentMsg) showLocalToast(silentMsg, 'ok');
+    await refresh(false, false);
   } catch (err) {
     showLocalToast(String(err.message || err), 'err');
   }
@@ -961,6 +1132,7 @@ document.querySelectorAll('.seg-btn').forEach(b => {
     document.getElementById('inCtx').value = selected.context_limit;
     document.getElementById('inRf').value = selected.rule_file_bytes;
     document.getElementById('inRb').value = selected.rules_budget;
+    validateCustomInputs();
     render();
   });
 });
@@ -971,8 +1143,9 @@ for (const [id, key] of [['inCtx','context_limit'],['inRf','rule_file_bytes'],['
     if (Number.isFinite(n) && n > 0) {
       selected[key] = n;
       selected.preset = null;
-      render();
     }
+    validateCustomInputs();
+    render();
   });
 }
 
@@ -989,6 +1162,7 @@ document.getElementById('btnLang').addEventListener('click', () => {
 document.getElementById('btnRefresh').addEventListener('click', () => refresh(false, true));
 
 document.getElementById('btnPrimary').addEventListener('click', async () => {
+  if (!validateCustomInputs()) return;
   const btn = document.getElementById('btnPrimary');
   btn.disabled = true;
   btn.textContent = tr('cta_busy');
@@ -1005,33 +1179,44 @@ document.getElementById('btnPrimary').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('swAuto').addEventListener('click', () => {
+function toggleAuto() {
   savePrefs({ guard_mode: serverData && serverData.guard_mode === 'auto' ? 'prompt' : 'auto' });
-});
-
-document.getElementById('swBadge').addEventListener('click', () => {
-  savePrefs({ footer_badge: !(serverData && serverData.footer_badge) });
-});
-
-document.getElementById('swShim').addEventListener('click', async () => {
+}
+function toggleBadge() {
+  if (!serverData || !serverData.cdp_connected) return;
+  savePrefs({ footer_badge: !serverData.footer_badge });
+}
+async function toggleShim() {
   const enable = !(serverData && serverData.shim_installed);
+  const sw = document.getElementById('swShim');
+  if (sw.disabled) return;
+  sw.disabled = true;
   try {
     const res = await apiFetch('/api/shim-toggle', { enable });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    showLocalToast(tr('msg_saved'), 'ok');
-    refresh(false);
+    showLocalToast(enable ? tr('msg_shim_on') : tr('msg_shim_off'), 'ok');
+    await refresh(false, false);
   } catch (err) {
     showLocalToast(String(err.message || err), 'err');
+  } finally {
+    sw.disabled = false;
   }
-});
+}
+
+document.getElementById('rowAuto').addEventListener('click', toggleAuto);
+document.getElementById('rowBadge').addEventListener('click', toggleBadge);
+document.getElementById('rowShim').addEventListener('click', toggleShim);
 
 document.querySelectorAll('#toastSeg button').forEach(b => {
-  b.addEventListener('click', () => savePrefs({ toast_policy: b.dataset.toast }));
+  b.addEventListener('click', () => {
+    if (!serverData || !serverData.cdp_connected) return;
+    savePrefs({ toast_policy: b.dataset.toast });
+  });
 });
 
-document.getElementById('cdpNote').addEventListener('click', async () => {
-  const b = document.getElementById('cdpNote');
+document.getElementById('cdpEnableBtn').addEventListener('click', async () => {
+  const b = document.getElementById('cdpEnableBtn');
   b.disabled = true;
   try {
     const res = await apiFetch('/api/cdp-enable');
@@ -1068,7 +1253,9 @@ document.getElementById('btnRestore').addEventListener('click', async () => {
     const res = await apiFetch('/api/restore');
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    showLocalToast(data.restart_required ? tr('msg_restored_restart') : tr('msg_restored_ok'), 'ok');
+    const msg = data.already_stock ? tr('msg_already_stock')
+      : data.restart_required ? tr('msg_restored_restart') : tr('msg_restored_ok');
+    showLocalToast(msg, 'ok');
     await refresh(false, true);
   } catch (err) {
     showLocalToast(String(err.message || err), 'err');
@@ -1077,7 +1264,9 @@ document.getElementById('btnRestore').addEventListener('click', async () => {
 
 syncThemeFromComputed();
 refresh(true);
-setInterval(() => refresh(false), 15000);
+window.addEventListener('focus', () => refresh(false, false));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false, false); });
+setInterval(() => { if (!document.hidden) refresh(false, false); }, 5000);
 </script>
 </body>
 </html>

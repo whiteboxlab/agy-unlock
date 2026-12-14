@@ -1363,3 +1363,129 @@ fn arm64_checkpoint_experiment_override_cbz_converts_to_unconditional_b() {
     assert_eq!(res.hunks[0].new_bytes, disasm_arm64::encode_b(2).to_le_bytes());
     assert!(res.hunks[0].new_disasm.starts_with("b "));
 }
+
+#[test]
+fn sidecar_every_setting_endpoint_persists_and_toggles_cleanly() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+
+    with_isolated_home(|home| {
+        let shim_prof = home.join("test_profile.ps1");
+        fs::write(&shim_prof, "# existing profile\n").unwrap();
+        let token = "test-secret-token-043";
+
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_agy-unlock"))
+            .args(["sidecar"])
+            .env("AGY_UNLOCK_HOME", home)
+            .env("AGY_UNLOCK_SHIM_PROFILE", &shim_prof)
+            .env("AGY_UNLOCK_NO_DISCOVER", "1")
+            .env("ANTIGRAVITY_SIDECAR_WEB_PORT", "0")
+            .env("ANTIGRAVITY_SIDECAR_UI_TOKEN", token)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+
+        let stdout = child.stdout.take().unwrap();
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let addr = line
+            .trim()
+            .rsplit_once("127.0.0.1:")
+            .map(|(_, p)| format!("127.0.0.1:{p}"))
+            .expect("sidecar must print listening address");
+
+        let req = |method: &str, path: &str, tok: Option<&str>, body: &str| -> (u16, String) {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let tok_hdr = tok
+                .map(|t| format!("X-Sidecar-Token: {t}\r\n"))
+                .unwrap_or_default();
+            let raw = format!(
+                "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{tok_hdr}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            s.write_all(raw.as_bytes()).unwrap();
+            s.flush().unwrap();
+            let mut resp = String::new();
+            s.read_to_string(&mut resp).unwrap();
+            let (head, b) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
+            let code: u16 = head
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|c| c.parse().ok())
+                .unwrap_or(0);
+            (code, b.to_string())
+        };
+
+        // 1. Logo must be explicit monochrome (no `currentColor` fallback to black on dark tabs).
+        let (code, svg) = req("GET", "/logo.svg", None, "");
+        assert_eq!(code, 200);
+        assert!(svg.contains("<svg") && !svg.contains("currentColor"));
+
+        // 2. Unauthorized POST rejected with 401.
+        let (code, _) = req("POST", "/api/status", None, "{}");
+        assert_eq!(code, 401);
+
+        // 3. Settings persistence: guard_mode, toast_policy, footer_badge, lang.
+        let (code, _) = req(
+            "POST",
+            "/api/settings",
+            Some(token),
+            r#"{"guard_mode":"prompt","toast_policy":"always","footer_badge":false,"lang":"en"}"#,
+        );
+        assert_eq!(code, 200);
+        let (code, body) = req("POST", "/api/status", Some(token), "{}");
+        assert_eq!(code, 200);
+        let st: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(st["guard_mode"], "prompt");
+        assert_eq!(st["toast_policy"], "always");
+        assert_eq!(st["footer_badge"], false);
+        assert_eq!(st["lang"], "en");
+
+        // Flip back to auto / on-change / true / zh.
+        let (code, _) = req(
+            "POST",
+            "/api/settings",
+            Some(token),
+            r#"{"guard_mode":"auto","toast_policy":"on-change","footer_badge":true,"lang":"zh"}"#,
+        );
+        assert_eq!(code, 200);
+        let (code, body) = req("POST", "/api/status", Some(token), "{}");
+        assert_eq!(code, 200);
+        let st2: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(st2["guard_mode"], "auto");
+        assert_eq!(st2["toast_policy"], "on-change");
+        assert_eq!(st2["footer_badge"], true);
+        assert_eq!(st2["lang"], "zh");
+
+        // 4. CLI shim toggle ON then OFF preserves user profile content.
+        let (code, body) = req("POST", "/api/shim-toggle", Some(token), r#"{"enable":true}"#);
+        assert_eq!(code, 200, "shim enable failed: {body}");
+        assert!(fs::read_to_string(&shim_prof).unwrap().contains("agy-unlock cli shim"));
+        let (code, body) = req("POST", "/api/status", Some(token), "{}");
+        assert_eq!(code, 200);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap()["shim_installed"], true);
+
+        let (code, body) = req("POST", "/api/shim-toggle", Some(token), r#"{"enable":false}"#);
+        assert_eq!(code, 200, "shim disable failed: {body}");
+        let after_prof = fs::read_to_string(&shim_prof).unwrap();
+        assert!(after_prof.contains("# existing profile"));
+        assert!(!after_prof.contains("agy-unlock cli shim"));
+
+        // 5. Toast preview endpoint returns 200 JSON cleanly.
+        let (code, body) = req("POST", "/api/toast-preview", Some(token), "{}");
+        assert_eq!(code, 200);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap()["ok"], true);
+
+        // 6. Out-of-bounds custom profile rejected cleanly with 400.
+        let (code, _) = req("POST", "/api/apply", Some(token), r#"{"context_limit":1000}"#);
+        assert_eq!(code, 400);
+
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+}

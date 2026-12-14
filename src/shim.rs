@@ -103,6 +103,12 @@ fn target_profile_paths(explicit: Option<&Path>, for_install: bool) -> Result<Ve
     if let Some(p) = explicit {
         return Ok(vec![p.to_path_buf()]);
     }
+    if let Ok(custom) = std::env::var("AGY_UNLOCK_SHIM_PROFILE") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return Ok(vec![PathBuf::from(trimmed)]);
+        }
+    }
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
