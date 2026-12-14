@@ -1260,3 +1260,106 @@ fn sidecar_http_handles_delayed_tcp_writes_without_white_screen() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn x86_checkpoint_experiment_override_je_converts_to_jmp_and_survives_rename() {
+    // Layout mirrors agy 1.5.30 `config.applyCheckpointExperimentOverride`:
+    //   call selectCheckpointExperimentKey (5B)
+    //   call rdx (FF D2, 2B)
+    //   test al, al (84 C0, 2B)
+    //   je short +5 (74 05, 2B) -> skips over `call getConfigFromFeatureProvider` straight to `ret`
+    //   call getConfigFromFeatureProvider (5B)
+    //   ret (C3, 1B)
+    for sym_name in [
+        "google3/third_party/jetski/cortex/config/config.applyCheckpointExperimentOverride",
+        "google3/third_party/jetski/cortex/config/config.renamedCheckpointExperimentHelper",
+    ] {
+        // Place helpers first at known offsets inside `.text`:
+        // func0 @ +0x00: selectCheckpointExperimentKey (1B ret, padded to 16B)
+        // func1 @ +0x10: getConfigFromFeatureProvider (1B ret, padded to 16B)
+        // func2 @ +0x20: target function
+        let mut body = Vec::new();
+        // +0x20: call +0x00 -> rel32 = 0x00 - (0x20 + 5) = -37
+        body.push(0xE8);
+        body.extend_from_slice(&(-37i32).to_le_bytes());
+        // +0x25: call rdx
+        body.extend_from_slice(&[0xFF, 0xD2]);
+        // +0x27: test al, al
+        body.extend_from_slice(&[0x84, 0xC0]);
+        // +0x29: je short +5 (target = +0x29 + 2 + 5 = +0x30)
+        body.extend_from_slice(&[0x74, 0x05]);
+        // +0x2B: call +0x10 -> rel32 = 0x10 - (0x2B + 5) = -32
+        body.push(0xE8);
+        body.extend_from_slice(&(-32i32).to_le_bytes());
+        // +0x30: ret
+        body.push(0xC3);
+
+        let elf = build_synthetic_elf64(
+            62,
+            1,
+            &[
+                ("google3/third_party/jetski/cortex/config/config.selectCheckpointExperimentKey", vec![0xC3]),
+                ("google3/third_party/jetski/cortex/config/config.getConfigFromFeatureProvider[go.shape.*uint8]", vec![0xC3]),
+                (sym_name, body),
+            ],
+        );
+
+        let slices = binary::parse_executable(&elf).unwrap();
+        let syms = agy_unlock::gopclntab::GoSymTable::parse(&slices[0], &elf).unwrap();
+        let rule = rules::builtin_rules()
+            .into_iter()
+            .find(|r| r.id == "checkpoint_override_guard")
+            .unwrap();
+        let res = rules::resolve_rule(&rule, &slices[0], &elf, &syms, 1, true);
+        assert!(res.matched, "failed for {sym_name}: {:?}", res.diagnostic);
+        assert_eq!(res.hunks.len(), 1);
+        assert_eq!(res.hunks[0].orig_bytes, vec![0x74, 0x05]);
+        assert_eq!(res.hunks[0].new_bytes, vec![0xEB, 0x05]);
+        assert!(res.hunks[0].new_disasm.starts_with("jmp"));
+    }
+}
+
+#[test]
+fn arm64_checkpoint_experiment_override_cbz_converts_to_unconditional_b() {
+    // func0 @ +0x00 (4B, padded to 16B): selectCheckpointExperimentKey
+    // func1 @ +0x10 (4B, padded to 16B): getConfigFromFeatureProvider
+    // func2 @ +0x20:
+    //   +0x20: bl -8 words (-> +0x00)
+    //   +0x24: blr x8 (0xD63F0100)
+    //   +0x28: cbz w0, +2 words (-> +0x30, skips bl at +0x2C)
+    //   +0x2C: bl -7 words (-> +0x10)
+    //   +0x30: ret (0xD65F03C0)
+    let words: Vec<u32> = vec![
+        disasm_arm64::encode_bl(-8),
+        0xD63F_0100,
+        disasm_arm64::encode_cbz(false, 2, 0),
+        disasm_arm64::encode_bl(-7),
+        0xD65F_03C0,
+    ];
+    let mut body = Vec::new();
+    for w in words {
+        body.extend_from_slice(&w.to_le_bytes());
+    }
+    let ret_word = 0xD65F_03C0u32.to_le_bytes().to_vec();
+    let elf = build_synthetic_elf64(
+        183,
+        4,
+        &[
+            ("google3/third_party/jetski/cortex/config/config.selectCheckpointExperimentKey", ret_word.clone()),
+            ("google3/third_party/jetski/cortex/config/config.getConfigFromFeatureProvider[go.shape.*uint8]", ret_word),
+            ("google3/third_party/jetski/cortex/config/config.applyCheckpointExperimentOverride", body),
+        ],
+    );
+
+    let slices = binary::parse_executable(&elf).unwrap();
+    let syms = agy_unlock::gopclntab::GoSymTable::parse(&slices[0], &elf).unwrap();
+    let rule = rules::builtin_rules()
+        .into_iter()
+        .find(|r| r.id == "checkpoint_override_guard")
+        .unwrap();
+    let res = rules::resolve_rule(&rule, &slices[0], &elf, &syms, 1, true);
+    assert!(res.matched, "ARM64 cbz polarity failed: {:?}", res.diagnostic);
+    assert_eq!(res.hunks.len(), 1);
+    assert_eq!(res.hunks[0].new_bytes, disasm_arm64::encode_b(2).to_le_bytes());
+    assert!(res.hunks[0].new_disasm.starts_with("b "));
+}

@@ -201,7 +201,7 @@ agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget
 | 规则 ID | 目标 Go 符号后缀 | 默认值 / 指令 | 作用 | 默认启用 |
 | --- | --- | --- | --- | :---: |
 | `checkpoint_clamp` | `utils.GetCheckpointConfig` | 3× `256,000` (`0x3E800`) | 抬高上下文自动压缩上限（200K 等小窗模型仍受自身窗口限制） | 核心 |
-| `checkpoint_override_guard` | `config.applyFeatureProviderCheckpointOverrideConfig` | `jne` → `nop; nop` | 跳过远端 checkpoint 实验覆写 | 核心 |
+| `checkpoint_override_guard` | `config.applyCheckpointExperimentOverride` / `applyFeatureProviderCheckpointOverrideConfig` | `je → jmp` / `jne → nop; nop` | 跳过远端 checkpoint 实验覆写（支持双极性与改名回退） | 核心 |
 | `rule_file_global` | `customizations.(*Manager).readGlobalRules` | `24,000` B | 抬高全局规则单文件截断上限 | 核心 |
 | `rule_file_workspace` | `customizations.(*Manager).parseRuleFile` | `24,000` B | 抬高工作区规则单文件截断上限 | 核心 |
 | `rules_budget_enforce` | `customizations.(*Manager).computeTruncatedCustomizations` / `applyTruncation` | 第 2 处 `20,000` + `jle → jmp` | 抬高规则总预算并跳过远端覆写（支持调用图回退） | 核心 |
@@ -253,10 +253,10 @@ agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget
 
 | 平台 / 架构 | Release 预编译 | 验证状态 |
 | --- | :---: | --- |
-| Windows `x86_64` | 是（`+crt-static`） | **实机全链路验证**：Desktop `v44.9.1`（`223 MB`）与 CLI `v1.5.24`（`281 MB`），10 hunks / 34 B，运行中 NTFS 热替换 + 还原后 Authenticode 签名恢复 `Valid` |
+| Windows `x86_64` | 是（`+crt-static`） | **实机全链路验证**：Desktop `v44.9.1`（`223 MB`）与 CLI `v1.5.30`（`300 MB`），10 hunks / 34 B，运行中 NTFS 热替换 + 还原后 Authenticode 签名恢复 `Valid` |
 | Windows `aarch64` | 是 | GitHub Actions 交叉编译通过 |
 | macOS `aarch64` / `x86_64` | 是 | GitHub Actions 编译通过 + 合成 ARM64 / x86-64 对抗测试覆盖（支持 `codesign` ad-hoc 重签） |
-| Linux `x86_64` / `aarch64` | 是 | GitHub Actions 编译通过 + 22 项对抗测试全绿（含运行中热替换与延迟连接压测） |
+| Linux `x86_64` / `aarch64` | 是 | GitHub Actions 编译通过 + 24 项对抗测试全绿（含运行中热替换、双极性分支与延迟连接压测） |
 
 ---
 

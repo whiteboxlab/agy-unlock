@@ -197,7 +197,7 @@ agy-unlock apply --context-limit 768000 --rule-file-bytes 1048576 --rules-budget
 | Rule ID | Go Symbol Suffix | Default / Instruction | Purpose | Scope |
 | --- | --- | --- | --- | :---: |
 | `checkpoint_clamp` | `utils.GetCheckpointConfig` | 3× `256,000` (`0x3E800`) | Raises auto-compaction ceiling (smaller 200K models remain bounded by their native window) | Core |
-| `checkpoint_override_guard` | `config.applyFeatureProviderCheckpointOverrideConfig` | `jne` → `nop; nop` | Bypasses remote checkpoint experiment override | Core |
+| `checkpoint_override_guard` | `config.applyCheckpointExperimentOverride` / `applyFeatureProviderCheckpointOverrideConfig` | `je → jmp` / `jne → nop; nop` | Bypasses remote checkpoint experiment override (dual-polarity + rename fallback) | Core |
 | `rule_file_global` | `customizations.(*Manager).readGlobalRules` | `24,000` B | Raises global rule file truncation limit | Core |
 | `rule_file_workspace` | `customizations.(*Manager).parseRuleFile` | `24,000` B | Raises workspace rule file truncation limit | Core |
 | `rules_budget_enforce` | `customizations.(*Manager).computeTruncatedCustomizations` / `applyTruncation` | 2nd `20,000` + `jle → jmp` | Raises aggregate rules token budget & skips remote override (with call-graph fallback) | Core |
@@ -249,10 +249,10 @@ Every subcommand accepts `--json`, `-v` / `--verbose` (paths, SHA-256 digests, a
 
 | Target | Prebuilt Release | Verification |
 | --- | :---: | --- |
-| Windows `x86_64` | Yes (`+crt-static`) | **Live-verified** on Desktop `v44.9.1` (`223 MB`) & CLI `v1.5.24` (`281 MB`); 10 hunks / 34 B; live NTFS hot-swap + `restore` returns `Valid` Authenticode signature |
+| Windows `x86_64` | Yes (`+crt-static`) | **Live-verified** on Desktop `v44.9.1` (`223 MB`) & CLI `v1.5.30` (`300 MB`); 10 hunks / 34 B; live NTFS hot-swap + `restore` returns `Valid` Authenticode signature |
 | Windows `aarch64` | Yes | Cross-compiled in GitHub Actions |
 | macOS `aarch64` / `x86_64` | Yes | Built in GitHub Actions + covered by synthetic ARM64 / x86-64 tests (includes ad-hoc `codesign`) |
-| Linux `x86_64` / `aarch64` | Yes | Built in GitHub Actions + 22 adversarial tests passing (incl. live hot-swap & delayed-TCP tests) |
+| Linux `x86_64` / `aarch64` | Yes | Built in GitHub Actions + 24 adversarial tests passing (incl. live hot-swap, dual-polarity & delayed-TCP tests) |
 
 ---
 

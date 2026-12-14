@@ -50,7 +50,9 @@ pub enum Arm64BranchKind {
     Cbnz,
     Cbz,
     Tbnz,
+    Tbz,
     Bne,
+    Beq,
     Ble,
 }
 
@@ -449,17 +451,25 @@ pub fn decode_cond_branch(w: u32, va: u64) -> Option<(Arm64BranchKind, u64, Stri
         let mn = if is_nz { "cbnz" } else { "cbz" };
         return Some((kind, target, format!("{mn} {}, {target:#x}", reg_name(is_64, rt))));
     }
-    // TBNZ: b5[31] 011011 1 b40[23:19] imm14[18:5] Rt[4:0]
-    if (w & 0x7F00_0000) == 0x3700_0000 {
+    // TBNZ / TBZ: b5[31] 011011 op[24] b40[23:19] imm14[18:5] Rt[4:0]
+    if (w & 0x7E00_0000) == 0x3600_0000 {
+        let is_nz = ((w >> 24) & 1) != 0;
         let imm14 = (w >> 5) & 0x3FFF;
         let rt = (w & 0x1F) as u8;
         let bit = (((w >> 31) & 1) << 5) | ((w >> 19) & 0x1F);
         let target = va.wrapping_add((sign_extend(imm14, 14) * 4) as u64);
-        return Some((
-            Arm64BranchKind::Tbnz,
-            target,
-            format!("tbnz x{rt}, #{bit}, {target:#x}"),
-        ));
+        let (kind, mn) = if is_nz {
+            (Arm64BranchKind::Tbnz, "tbnz")
+        } else {
+            (Arm64BranchKind::Tbz, "tbz")
+        };
+        return Some((kind, target, format!("{mn} x{rt}, #{bit}, {target:#x}")));
+    }
+    // B.EQ: 0101010 0 imm19[23:5] 0 0000
+    if (w & 0xFF00_001F) == 0x5400_0000 {
+        let imm19 = (w >> 5) & 0x7FFFF;
+        let target = va.wrapping_add((sign_extend(imm19, 19) * 4) as u64);
+        return Some((Arm64BranchKind::Beq, target, format!("b.eq {target:#x}")));
     }
     // B.NE: 0101010 0 imm19[23:5] 0 0001
     if (w & 0xFF00_001F) == 0x5400_0001 {
@@ -550,6 +560,13 @@ pub fn encode_cmp_imm(is_64: bool, sh: bool, imm12: u16, rn: u8) -> u32 {
 pub fn encode_cbnz(is_64: bool, imm19_words: i32, rt: u8) -> u32 {
     ((is_64 as u32) << 31)
         | 0x3500_0000
+        | (((imm19_words as u32) & 0x7FFFF) << 5)
+        | u32::from(rt & 0x1F)
+}
+
+pub fn encode_cbz(is_64: bool, imm19_words: i32, rt: u8) -> u32 {
+    ((is_64 as u32) << 31)
+        | 0x3400_0000
         | (((imm19_words as u32) & 0x7FFFF) << 5)
         | u32::from(rt & 0x1F)
 }

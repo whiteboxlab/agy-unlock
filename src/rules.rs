@@ -357,7 +357,10 @@ pub fn builtin_rules() -> Vec<RuleSpec> {
             id: "checkpoint_override_guard".into(),
             description: "Keep local CheckpointConfig ceiling instead of letting remote checkpoint-variant overrides shrink it".into(),
             param: RuleParam::SkipRemoteCheckpointOverride,
-            symbol_suffixes: vec!["config.applyFeatureProviderCheckpointOverrideConfig".into()],
+            symbol_suffixes: vec![
+                "config.applyCheckpointExperimentOverride".into(),
+                "config.applyFeatureProviderCheckpointOverrideConfig".into(),
+            ],
             fallback: None,
             matcher: MatchKind::GuardedBoolBranchToNop {
                 after_call_suffix: "selectCheckpointExperimentKey".into(),
@@ -633,15 +636,34 @@ pub fn resolve_rule(
         }
     }
 
-    // 2. Structural fallback if configured (only for Immediate matchers)
+    // 2. Structural fallback if configured (for Immediate, or unique call-pair lookup for GuardedBoolBranchToNop)
     if found.is_none() {
-        if let (Some(fb), MatchKind::Immediate { original, mnemonics, .. }) =
-            (&spec.fallback, &spec.matcher)
-        {
-            match find_structural_fallback(slice, whole_file, syms, fb, *original, mnemonics) {
-                Ok(func) => found = Some((func, ResolutionMethod::StructuralFallback)),
-                Err(reason) => return base_err(reason),
+        match (&spec.fallback, &spec.matcher) {
+            (Some(fb), MatchKind::Immediate { original, mnemonics, .. }) => {
+                match find_structural_fallback(slice, whole_file, syms, fb, *original, mnemonics) {
+                    Ok(func) => found = Some((func, ResolutionMethod::StructuralFallback)),
+                    Err(reason) => return base_err(reason),
+                }
             }
+            (
+                _,
+                MatchKind::GuardedBoolBranchToNop {
+                    after_call_suffix,
+                    guards_call_contains,
+                    ..
+                },
+            ) => {
+                if let Ok(func) = find_guarded_branch_fallback(
+                    slice,
+                    whole_file,
+                    syms,
+                    after_call_suffix,
+                    guards_call_contains,
+                ) {
+                    found = Some((func, ResolutionMethod::StructuralFallback));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -763,6 +785,71 @@ fn find_structural_fallback<'a>(
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
+    }
+}
+
+fn find_guarded_branch_fallback<'a>(
+    slice: &BinarySlice,
+    whole_file: &[u8],
+    syms: &'a GoSymTable,
+    after_call_suffix: &str,
+    guards_call_contains: &str,
+) -> std::result::Result<&'a GoFunc, String> {
+    let mut matches = Vec::new();
+    for f in &syms.funcs {
+        if f.size == 0 || f.size > 65_536 || !f.name.contains("config.") {
+            continue;
+        }
+        let lower = f.name.to_ascii_lowercase();
+        if FORBIDDEN_RULE_TOKENS.iter().any(|bad| lower.contains(bad)) {
+            continue;
+        }
+        let start = f.file_offset as usize;
+        let end = start.saturating_add(f.size as usize);
+        let Some(code) = whole_file.get(start..end) else {
+            continue;
+        };
+        let ok = match slice.arch {
+            CpuArch::X86_64 => {
+                let dec = disasm_x86::analyze_function(code, f, syms);
+                let has_key = dec.calls.iter().any(|c| {
+                    c.target_name
+                        .as_deref()
+                        .map_or(false, |n| n.ends_with(after_call_suffix))
+                });
+                let has_guard = dec.calls.iter().any(|c| {
+                    c.target_name
+                        .as_deref()
+                        .map_or(false, |n| n.contains(guards_call_contains))
+                });
+                has_key && has_guard
+            }
+            CpuArch::Aarch64 => {
+                let dec = disasm_arm64::analyze_function(code, f, syms);
+                let has_key = dec.calls.iter().any(|c| {
+                    c.target_name
+                        .as_deref()
+                        .map_or(false, |n| n.ends_with(after_call_suffix))
+                });
+                let has_guard = dec.calls.iter().any(|c| {
+                    c.target_name
+                        .as_deref()
+                        .map_or(false, |n| n.contains(guards_call_contains))
+                });
+                has_key && has_guard
+            }
+        };
+        if ok {
+            matches.push(f);
+        }
+    }
+    if matches.len() == 1 {
+        Ok(matches[0])
+    } else {
+        Err(format!(
+            "guarded-branch structural fallback matched {} candidates",
+            matches.len()
+        ))
     }
 }
 
@@ -944,40 +1031,61 @@ fn match_x86(
             }
             let ind_idx = indirect_calls[0].instr_index;
 
-            // Find `test al, al` right after indirect call, followed immediately by `jne` targeting override block.
-            let matched_branches: Vec<_> = dec
+            // Support both compiler branch polarities right after `test al, al`:
+            // - Polarity A (`jne` jumping into override block: `instr_va < target_va < guard_va`): NOP the `jne`.
+            // - Polarity B (`je` jumping past override block to early return: `guard_va < target_va < func_end`):
+            //   convert `je` into unconditional `jmp` to the exact same skip target.
+            let func_end_va = func.va.saturating_add(func.size);
+            let matched_branches: Vec<(&disasm_x86::BranchHit, bool)> = dec
                 .branches
                 .iter()
-                .filter(|b| {
-                    b.mnemonic == Mnemonic::Jne
-                        && b.instr_index > ind_idx
+                .filter_map(|b| {
+                    if !(b.instr_index > ind_idx
                         && b.instr_index <= ind_idx + 4
-                        && b.target_va > b.instr_va
-                        && b.target_va < guard_va
                         && dec
                             .bool_tests
                             .iter()
-                            .any(|&ti| ti > ind_idx && ti < b.instr_index)
+                            .any(|&ti| ti > ind_idx && ti < b.instr_index))
+                    {
+                        return None;
+                    }
+                    if b.mnemonic == Mnemonic::Jne
+                        && b.target_va > b.instr_va
+                        && b.target_va < guard_va
+                    {
+                        Some((b, false))
+                    } else if b.mnemonic == Mnemonic::Je
+                        && b.target_va > guard_va
+                        && b.target_va < func_end_va
+                    {
+                        Some((b, true))
+                    } else {
+                        None
+                    }
                 })
                 .collect();
 
             if matched_branches.len() != 1 {
                 return Err(format!(
-                    "expected 1 guarded `jne` after `test al, al` in `{}`, found {}",
+                    "expected 1 guarded `jne`/`je` after `test al, al` in `{}`, found {}",
                     func.name,
                     matched_branches.len()
                 ));
             }
-            let br = matched_branches[0];
-            let nops = disasm_x86::encode_nop_branch(br).map_err(|e| e.to_string())?;
-            let new_disasm = disasm_x86::format_single_insn(&nops, br.instr_va);
+            let (br, convert_to_jmp) = matched_branches[0];
+            let patched = if convert_to_jmp {
+                disasm_x86::encode_cond_to_jmp(br).map_err(|e| e.to_string())?
+            } else {
+                disasm_x86::encode_nop_branch(br).map_err(|e| e.to_string())?
+            };
+            let new_disasm = disasm_x86::format_single_insn(&patched, br.instr_va);
             Ok(vec![PlannedHunk {
                 rule_id: spec.id.clone(),
                 symbol: func.name.clone(),
                 file_offset: br.instr_file_offset,
                 va: br.instr_va,
                 orig_bytes: br.orig_instr_bytes.clone(),
-                new_bytes: nops,
+                new_bytes: patched,
                 orig_disasm: br.text.clone(),
                 new_disasm,
             }])
@@ -1149,28 +1257,46 @@ fn match_arm64(
                 ));
             }
             let ind_idx = indirect_calls[0].word_index;
-            let matched: Vec<_> = dec
+            let func_end_va = func.va.saturating_add(func.size);
+            let matched: Vec<(&disasm_arm64::Arm64BranchHit, bool)> = dec
                 .branches
                 .iter()
-                .filter(|b| {
-                    matches!(
+                .filter_map(|b| {
+                    if !(b.word_index > ind_idx && b.word_index <= ind_idx + 4) {
+                        return None;
+                    }
+                    if matches!(
                         b.kind,
                         Arm64BranchKind::Cbnz | Arm64BranchKind::Tbnz | Arm64BranchKind::Bne
-                    ) && b.word_index > ind_idx
-                        && b.word_index <= ind_idx + 4
-                        && b.target_va > b.va
+                    ) && b.target_va > b.va
                         && b.target_va < guard_va
+                    {
+                        Some((b, false))
+                    } else if matches!(
+                        b.kind,
+                        Arm64BranchKind::Cbz | Arm64BranchKind::Tbz | Arm64BranchKind::Beq
+                    ) && b.target_va > guard_va
+                        && b.target_va < func_end_va
+                    {
+                        Some((b, true))
+                    } else {
+                        None
+                    }
                 })
                 .collect();
             if matched.len() != 1 {
                 return Err(format!(
-                    "expected 1 ARM64 guarded non-zero branch in `{}`, found {}",
+                    "expected 1 ARM64 guarded branch in `{}`, found {}",
                     func.name,
                     matched.len()
                 ));
             }
-            let br = matched[0];
-            let eh = disasm_arm64::encode_nop_branch(br);
+            let (br, convert_to_b) = matched[0];
+            let eh = if convert_to_b {
+                disasm_arm64::encode_cond_to_b(br).map_err(|e| e.to_string())?
+            } else {
+                disasm_arm64::encode_nop_branch(br)
+            };
             Ok(vec![PlannedHunk {
                 rule_id: spec.id.clone(),
                 symbol: func.name.clone(),
